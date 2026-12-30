@@ -53,10 +53,19 @@ npm run dev:web   # http://localhost:5173
 
 > Note: Running `npm test` automatically builds `@sitesage/shared` via `pretest`. Run `npm run build` before invoking workspace-scoped `dev`/`test` scripts on a fresh clone.
 
+## UI Design System (Phase 1)
+
+- **Tailwind CSS v4** with CSS-first `@theme` tokens in `apps/web/src/index.css`
+- **Brand palette:** `#7657F6` (Primary), `#A78BFA` (Accent), `#101827` (Dark bg), `#182235` (Surface), `#F8FAFC` (Light bg / dark text), `#94A3B8` (Muted), `#22C55E` (Success), `#F59E0B` (Warning), `#EF4444` (Danger)
+- **Self-hosted typography:** `Inter Variable` (UI) and `JetBrains Mono Variable` (technical data)
+- **Reusable primitives (`apps/web/src/components/ui/`):** `Button`, `Badge`, `SeverityBadge`, `Card`, `Input`, `Label`, `Alert`, `Tabs`, `Dialog`, `Separator`, `Tooltip`, `Skeleton`, and standardized `LoadingState`, `EmptyState`, `ErrorState`, and `SuccessState`
+- **Brand SVG assets (`apps/web/public/brand/`):** `sitesage-mark.svg`, `favicon.svg`, `sitesage-logo.svg`, and `sitesage-logo-dark.svg`
+- **Theme & layout:** Dark-first `ThemeProvider` + `ThemeToggle` (persisted in `localStorage`) and responsive `AppShell` with Escape-dismissible mobile drawer navigation
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
-- [ ] **Phase 1:** UI design system
+- [x] **Phase 1:** UI design system
 - [ ] **Phase 2:** Database and backend foundation
 - [ ] **Phase 3:** Authentication and RBAC
 - [ ] **Phase 4:** Dashboard and URL submission

@@ -1,0 +1,81 @@
+<svg width="420" height="120" viewBox="0 0 420 120" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SiteSage logo">
+  <defs>
+    <linearGradient id="ss-logo-upper-base" x1="17" y1="22" x2="111" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4C2FD6" />
+      <stop offset="50%" stop-color="#7657F6" />
+      <stop offset="100%" stop-color="#5B3BE0" />
+    </linearGradient>
+    <linearGradient id="ss-logo-upper-fold" x1="28" y1="10" x2="110" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7657F6" />
+      <stop offset="46%" stop-color="#A78BFA" />
+      <stop offset="100%" stop-color="#7657F6" />
+    </linearGradient>
+    <linearGradient id="ss-logo-upper-shadow" x1="17" y1="48" x2="60" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4C2FD6" />
+      <stop offset="100%" stop-color="#7657F6" />
+    </linearGradient>
+    <linearGradient id="ss-logo-lower-base" x1="111" y1="106" x2="17" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4C2FD6" />
+      <stop offset="50%" stop-color="#7657F6" />
+      <stop offset="100%" stop-color="#5B3BE0" />
+    </linearGradient>
+    <linearGradient id="ss-logo-lower-fold" x1="100" y1="118" x2="18" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7657F6" />
+      <stop offset="46%" stop-color="#A78BFA" />
+      <stop offset="100%" stop-color="#7657F6" />
+    </linearGradient>
+    <linearGradient id="ss-logo-lower-shadow" x1="111" y1="80" x2="68" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4C2FD6" />
+      <stop offset="100%" stop-color="#7657F6" />
+    </linearGradient>
+    <linearGradient id="ss-logo-star" x1="48" y1="38" x2="80" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#101827" />
+      <stop offset="62%" stop-color="#2E1F7A" />
+      <stop offset="100%" stop-color="#4C2FD6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Left mark -->
+  <g transform="translate(8 6) scale(0.84)">
+    <path
+      d="M17 44C17 38.6 19.9 33.6 24.6 30.9L57.5 12C61.5 9.7 66.5 9.7 70.5 12L106.4 32.7C109.2 34.4 111 37.4 111 40.8V53.6C111 55.2 109.3 56.2 107.9 55.4L67.6 32.2C65.4 30.9 62.6 30.9 60.4 32.2L37.4 45.4C35.9 46.3 35 47.9 35 49.6V52.8C35 54.6 36 56.2 37.5 57.1L56.4 68C57.4 68.6 58 69.7 58 70.8V82.6C58 84.2 56.3 85.2 54.9 84.4L22.5 65.7C19.1 63.7 17 60.1 17 56.2V44Z"
+      fill="url(#ss-logo-upper-base)"
+    />
+    <path
+      d="M17 50.5V56.2C17 60.1 19.1 63.7 22.5 65.7L54.9 84.4C56.3 85.2 58 84.2 58 82.6V73.2C58 71.7 57.2 70.3 55.9 69.5L20.5 49.1C18.9 48.2 17 49 17 50.5Z"
+      fill="url(#ss-logo-upper-shadow)"
+    />
+    <path
+      d="M24.6 30.9L57.5 12C61.5 9.7 66.5 9.7 70.5 12L106.4 32.7C109.2 34.4 111 37.4 111 40.8V50.4C101.6 41.8 87.2 32.1 68.8 29.2C54.9 27 39 28.9 24.6 30.9Z"
+      fill="url(#ss-logo-upper-fold)"
+    />
+    <path
+      d="M111 84C111 89.4 108.1 94.4 103.4 97.1L70.5 116C66.5 118.3 61.5 118.3 57.5 116L21.6 95.3C18.8 93.6 17 90.6 17 87.2V74.4C17 72.8 18.7 71.8 20.1 72.6L60.4 95.8C62.6 97.1 65.4 97.1 67.6 95.8L90.6 82.6C92.1 81.7 93 80.1 93 78.4V75.2C93 73.4 92 71.8 90.5 70.9L71.6 60C70.6 59.4 70 58.3 70 57.2V45.4C70 43.8 71.7 42.8 73.1 43.6L105.5 62.3C108.9 64.3 111 67.9 111 71.8V84Z"
+      fill="url(#ss-logo-lower-base)"
+    />
+    <path
+      d="M111 77.5V71.8C111 67.9 108.9 64.3 105.5 62.3L73.1 43.6C71.7 42.8 70 43.8 70 45.4V54.8C70 56.3 70.8 57.7 72.1 58.5L107.5 78.9C109.1 79.8 111 79 111 77.5Z"
+      fill="url(#ss-logo-lower-shadow)"
+    />
+    <path
+      d="M103.4 97.1L70.5 116C66.5 118.3 61.5 118.3 57.5 116L21.6 95.3C18.8 93.6 17 90.6 17 87.2V77.6C26.4 86.2 40.8 95.9 59.2 98.8C73.1 101 89 99.1 103.4 97.1Z"
+      fill="url(#ss-logo-lower-fold)"
+    />
+    <path
+      d="M64 38C65.4 51.6 67.8 56.2 80 57.8C67.8 59.4 65.4 63.4 64 89C62.6 63.4 60.2 59.4 48 57.8C60.2 56.2 62.6 51.6 64 38Z"
+      fill="url(#ss-logo-star)"
+    />
+  </g>
+
+  <!-- Right wordmark (compact header variant, no tagline) -->
+  <text
+    x="128"
+    y="80"
+    font-family="Inter, system-ui, -apple-system, sans-serif"
+    font-size="62"
+    font-weight="700"
+    letter-spacing="-2.2"
+  >
+    <tspan fill="#101827">Site</tspan><tspan fill="#7657F6">Sage</tspan>
+  </text>
+</svg>

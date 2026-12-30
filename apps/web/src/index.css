@@ -1,27 +1,131 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans:
+    'Inter Variable', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+
+  --color-background: var(--ss-bg);
+  --color-foreground: var(--ss-fg);
+  --color-surface: var(--ss-surface);
+  --color-surface-elevated: var(--ss-surface-elevated);
+  --color-card: var(--ss-surface);
+  --color-card-foreground: var(--ss-fg);
+  --color-popover: var(--ss-surface-elevated);
+  --color-popover-foreground: var(--ss-fg);
+  --color-primary: var(--ss-primary);
+  --color-primary-foreground: var(--ss-primary-fg);
+  --color-primary-hover: var(--ss-primary-hover);
+  --color-accent: var(--ss-accent);
+  --color-accent-foreground: var(--ss-accent-fg);
+  --color-secondary: var(--ss-secondary);
+  --color-secondary-foreground: var(--ss-secondary-fg);
+  --color-muted: var(--ss-muted-bg);
+  --color-muted-foreground: var(--ss-muted-fg);
+  --color-border: var(--ss-border);
+  --color-input: var(--ss-input);
+  --color-ring: var(--ss-ring);
+  --color-success: var(--ss-success);
+  --color-success-foreground: var(--ss-success-fg);
+  --color-warning: var(--ss-warning);
+  --color-warning-foreground: var(--ss-warning-fg);
+  --color-danger: var(--ss-danger);
+  --color-danger-foreground: var(--ss-danger-fg);
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
 :root {
+  color-scheme: light;
+  --ss-bg: #f8fafc;
+  --ss-fg: #0f172a;
+  --ss-surface: #ffffff;
+  --ss-surface-elevated: #f1f5f9;
+  --ss-primary: #7657f6;
+  --ss-primary-hover: #6344e8;
+  --ss-primary-fg: #f8fafc;
+  --ss-accent: #7c3aed;
+  --ss-accent-fg: #f8fafc;
+  --ss-secondary: #e2e8f0;
+  --ss-secondary-fg: #0f172a;
+  --ss-muted-bg: #f1f5f9;
+  --ss-muted-fg: #475569;
+  --ss-border: #cbd5e1;
+  --ss-input: #cbd5e1;
+  --ss-ring: #7657f6;
+  --ss-success: #16a34a;
+  --ss-success-fg: #ffffff;
+  --ss-warning: #d97706;
+  --ss-warning-fg: #ffffff;
+  --ss-danger: #dc2626;
+  --ss-danger-fg: #ffffff;
+}
+
+.dark {
   color-scheme: dark;
   --ss-bg: #101827;
+  --ss-fg: #f8fafc;
   --ss-surface: #182235;
-  --ss-text: #f8fafc;
-  --ss-muted: #94a3b8;
+  --ss-surface-elevated: #1f2c44;
   --ss-primary: #7657f6;
+  --ss-primary-hover: #6344e8;
+  --ss-primary-fg: #f8fafc;
+  --ss-accent: #a78bfa;
+  --ss-accent-fg: #101827;
+  --ss-secondary: #24324b;
+  --ss-secondary-fg: #f8fafc;
+  --ss-muted-bg: #1e293b;
+  --ss-muted-fg: #94a3b8;
+  --ss-border: #2c3b57;
+  --ss-input: #334565;
+  --ss-ring: #a78bfa;
+  --ss-success: #22c55e;
+  --ss-success-fg: #052e16;
+  --ss-warning: #f59e0b;
+  --ss-warning-fg: #451a03;
+  --ss-danger: #ef4444;
+  --ss-danger-fg: #f8fafc;
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased selection:bg-primary/30 selection:text-foreground;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    @apply font-mono;
+  }
 }
 
-html,
-body,
-#root {
-  margin: 0;
-  min-height: 100%;
-  background-color: var(--ss-bg);
-  color: var(--ss-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+.ss-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.dark .ss-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
 }
