@@ -81,7 +81,7 @@ export function createAdminRouter(env: AppEnv) {
       const updated = await User.findByIdAndUpdate(
         targetId,
         { $set: { role } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       if (!updated) {
         throw AppError.notFound('User not found.');
@@ -105,7 +105,7 @@ export function createAdminRouter(env: AppEnv) {
       const updated = await User.findByIdAndUpdate(
         targetId,
         { $set: { isActive } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       if (!updated) {
         throw AppError.notFound('User not found.');

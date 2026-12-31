@@ -55,6 +55,52 @@ Readiness check. Actively pings MongoDB (`db.admin().ping()`).
 - **200 OK**: `{ status: "ready", service: "sitesage-api", database: "connected", ping: true }`
 - **503 Service Unavailable**: `SERVICE_UNAVAILABLE` with `{ status: "not_ready", service: "sitesage-api", database, ping: false }`
 
+## Authentication & RBAC Endpoints (Phase 3)
+
+Authentication uses short-lived HS256 JWT access tokens (`ss_access`, HttpOnly, `SameSite=Lax`, path `/`) and rotating refresh tokens (`ss_refresh`, HttpOnly, `SameSite=Lax`, path `/api/v1/auth`) hashed with SHA-256 in the `refresh_sessions` MongoDB collection. `Authorization: Bearer <token>` is also accepted for API clients.
+
+### `POST /api/v1/auth/register`
+
+- Body: `{ name, email, password }` (`password`: 8–128 chars, at least one letter and one number). Any submitted `role` field is ignored; accounts are always created with `role: "USER"`.
+- **201 Created**: `{ user }` + sets `ss_access` and `ss_refresh` cookies.
+- **409 Conflict**: duplicate email. **429**: auth rate limit exceeded.
+
+### `POST /api/v1/auth/login`
+
+- Body: `{ email, password }`. Uses `bcrypt.compare` with dummy compare on unknown emails.
+- **200 OK**: `{ user }` + sets cookies.
+- **401 Unauthorized**: invalid credentials. **403 Forbidden**: deactivated account.
+
+### `POST /api/v1/auth/refresh`
+
+- Atomically rotates `ss_refresh` cookie (`findOneAndUpdate` prevents concurrent double-rotation), revokes previous token, and issues new cookies. Reusing a revoked token revokes the entire session `familyId` immediately. Uses the general API rate limiter so unauthenticated session checks do not exhaust the login/register brute-force bucket.
+- **200 OK**: `{ user }`. **401 Unauthorized**: missing, expired, invalid, or reused token.
+
+### `POST /api/v1/auth/logout`
+
+- Revokes current `ss_refresh` session (if present) and clears auth cookies (`200 OK`).
+
+### `POST /api/v1/auth/logout-all` _(requires auth)_
+
+- Revokes all active refresh sessions for the authenticated user and clears cookies (`200 OK`).
+
+### `GET /api/v1/auth/me` _(requires auth)_
+
+- Returns fresh user record from MongoDB (`200 OK`), never stale JWT claims alone.
+
+### `GET /api/v1/admin/users` _(requires `ADMIN` role)_
+
+- Query: `page` (default `1`), `limit` (default `20`, max `100`), optional `role`, optional `search` (regex-escaped against ReDoS).
+- **200 OK**: paginated `{ items, pagination }`. **403 Forbidden**: non-admin users.
+
+### `PATCH /api/v1/admin/users/:id/role` _(requires `ADMIN` role)_
+
+- Body: `{ role: "USER" | "ADMIN" }`. Prevents self-demotion (`400 BAD_REQUEST`).
+
+### `PATCH /api/v1/admin/users/:id/status` _(requires `ADMIN` role)_
+
+- Body: `{ isActive: boolean }`. Prevents self-deactivation (`400 BAD_REQUEST`). Deactivating a user immediately revokes all active refresh sessions.
+
 ## Error Codes
 
 | Code                    | HTTP Status | Meaning                                            |
@@ -89,6 +135,11 @@ Readiness check. Actively pings MongoDB (`db.admin().ping()`).
 
 - Fields: `auditId` (ref `Audit`), `userId` (ref `User`), `category`, `severity`, `ruleId`, `title`, `description`, `impact`, `recommendation`, `source`, `evidence` (structured typed subdocument), `explanation` (nullable subdocument for Phase 11), `createdAt`, `updatedAt`.
 - Indexes: `{ auditId: 1, severity: 1, category: 1 }`, `{ userId: 1, auditId: 1 }`, `{ auditId: 1, ruleId: 1 }`.
+
+### `refresh_sessions`
+
+- Fields: `userId` (ref `User`), `tokenHash` (unique SHA-256 hex, 64 chars), `familyId` (rotation family UUID), `expiresAt` (TTL index `expireAfterSeconds: 0`), `revokedAt`, `replacedByHash`, `userAgent`, `ipAddress`, `createdAt`, `updatedAt`.
+- Indexes: `{ tokenHash: 1 }` (unique), `{ expiresAt: 1 }` (TTL), `{ userId: 1, revokedAt: 1 }`, `{ familyId: 1 }`.
 
 ## Security Baseline
 

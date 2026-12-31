@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AuthUser, LoginInput, RegisterInput, UserRole } from '@sitesage/shared';
 import bcrypt from 'bcrypt';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
@@ -29,8 +29,17 @@ export interface SessionContext {
   ipAddress?: string | null;
 }
 
-// Pre-computed dummy hash for constant-time comparison when user does not exist.
-const DUMMY_PASSWORD_HASH = '$2b$10$abcdefghijklmnopqrstuvABCDEFGH1234567890123456789012';
+// Lazily computed genuine bcrypt hash per cost factor so unknown-email login
+// matches real verification timing (prevents short-circuit timing leaks).
+const dummyHashCache = new Map<number, Promise<string>>();
+
+function getDummyPasswordHash(rounds: number): Promise<string> {
+  const existing = dummyHashCache.get(rounds);
+  if (existing) return existing;
+  const created = bcrypt.hash(randomBytes(24).toString('hex'), rounds);
+  dummyHashCache.set(rounds, created);
+  return created;
+}
 
 export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
@@ -180,7 +189,8 @@ export async function loginUser(
 ): Promise<{ user: AuthUser; tokens: IssuedTokens }> {
   const user = await User.findOne({ email: input.email }).select('+passwordHash');
   if (!user) {
-    await bcrypt.compare(input.password, DUMMY_PASSWORD_HASH);
+    const dummyHash = await getDummyPasswordHash(env.BCRYPT_ROUNDS);
+    await bcrypt.compare(input.password, dummyHash);
     throw AppError.unauthorized('Invalid email or password.');
   }
 
@@ -207,44 +217,53 @@ export async function rotateRefreshSession(
 ): Promise<{ user: AuthUser; tokens: IssuedTokens }> {
   const payload = verifyRefreshToken(env, rawRefreshToken);
   const tokenHash = hashToken(rawRefreshToken);
+  const now = new Date();
 
-  const session = await RefreshSession.findOne({ tokenHash });
-  if (!session) {
-    throw AppError.unauthorized('Refresh session not found.');
-  }
+  // Atomically claim the active session so concurrent refresh requests using
+  // the same token cannot both mint new tokens (prevents TOCTOU race).
+  const claimed = await RefreshSession.findOneAndUpdate(
+    {
+      tokenHash,
+      revokedAt: null,
+      expiresAt: { $gt: now },
+    },
+    { $set: { revokedAt: now } },
+    { returnDocument: 'before' },
+  );
 
-  if (session.revokedAt !== null) {
-    // Token reuse detected: revoke the entire session family immediately.
-    await RefreshSession.updateMany(
-      { familyId: session.familyId, revokedAt: null },
-      { $set: { revokedAt: new Date() } },
-    );
-    throw AppError.unauthorized('Refresh token reuse detected. Please sign in again.');
-  }
+  if (!claimed) {
+    const existing = await RefreshSession.findOne({ tokenHash });
+    if (!existing) {
+      throw AppError.unauthorized('Refresh session not found.');
+    }
 
-  if (session.expiresAt.getTime() <= Date.now()) {
-    session.revokedAt = new Date();
-    await session.save();
+    if (existing.revokedAt !== null) {
+      // Token reuse detected: revoke the entire session family immediately.
+      await RefreshSession.updateMany(
+        { familyId: existing.familyId, revokedAt: null },
+        { $set: { revokedAt: now } },
+      );
+      throw AppError.unauthorized('Refresh token reuse detected. Please sign in again.');
+    }
+
+    await RefreshSession.updateOne({ _id: existing._id }, { $set: { revokedAt: now } });
     throw AppError.unauthorized('Refresh session has expired.');
   }
 
-  if (session.userId.toString() !== payload.sub) {
-    session.revokedAt = new Date();
-    await session.save();
+  if (claimed.userId.toString() !== payload.sub) {
     throw AppError.unauthorized('Invalid refresh session.');
   }
 
-  const user = await User.findById(session.userId);
+  const user = await User.findById(claimed.userId);
   if (!user || !user.isActive) {
-    session.revokedAt = new Date();
-    await session.save();
     throw AppError.unauthorized('Account is unavailable.');
   }
 
-  const tokens = await createSessionTokens(env, user, session.familyId, context);
-  session.revokedAt = new Date();
-  session.replacedByHash = hashToken(tokens.refreshToken);
-  await session.save();
+  const tokens = await createSessionTokens(env, user, claimed.familyId, context);
+  await RefreshSession.updateOne(
+    { _id: claimed._id },
+    { $set: { replacedByHash: hashToken(tokens.refreshToken) } },
+  );
 
   return { user: toAuthUser(user), tokens };
 }

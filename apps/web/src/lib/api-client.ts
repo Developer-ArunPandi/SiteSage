@@ -63,12 +63,9 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok || !body || !body.success) {
-    const errorCode =
-      body && !body.success ? body.error.code : `HTTP_${response.status}`;
+    const errorCode = body && !body.success ? body.error.code : `HTTP_${response.status}`;
     const errorMessage =
-      body && !body.success
-        ? body.error.message
-        : `Request failed with status ${response.status}.`;
+      body && !body.success ? body.error.message : `Request failed with status ${response.status}.`;
     const errorDetails = body && !body.success ? body.error.details : undefined;
 
     throw new ApiClientError({

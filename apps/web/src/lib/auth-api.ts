@@ -47,10 +47,7 @@ export function fetchAdminUsers(page = 1, limit = 10): Promise<PaginatedResponse
   });
 }
 
-export function updateAdminUserRole(
-  userId: string,
-  role: UserRole,
-): Promise<{ user: AuthUser }> {
+export function updateAdminUserRole(userId: string, role: UserRole): Promise<{ user: AuthUser }> {
   return apiRequest<{ user: AuthUser }>(`/admin/users/${userId}/role`, {
     method: 'PATCH',
     body: JSON.stringify({ role }),

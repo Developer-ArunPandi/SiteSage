@@ -5,7 +5,7 @@ import { asyncHandler } from '../lib/async-handler.js';
 import { AppError } from '../lib/errors.js';
 import { sendSuccess } from '../lib/response.js';
 import { createRequireAuth } from '../middleware/auth.js';
-import { createAuthRateLimiter } from '../middleware/security.js';
+import { createAuthRateLimiter, createRateLimiter } from '../middleware/security.js';
 import { validateRequest } from '../middleware/validate.js';
 import { User } from '../models/index.js';
 import {
@@ -33,6 +33,7 @@ export function createAuthRouter(env: AppEnv) {
   const router = Router();
   const requireAuth = createRequireAuth(env);
   const authLimiter = createAuthRateLimiter(env);
+  const refreshLimiter = createRateLimiter(env);
 
   router.post(
     '/register',
@@ -58,7 +59,7 @@ export function createAuthRouter(env: AppEnv) {
 
   router.post(
     '/refresh',
-    authLimiter,
+    refreshLimiter,
     asyncHandler(async (req: Request, res: Response) => {
       const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
       if (typeof rawRefreshToken !== 'string' || rawRefreshToken.length === 0) {

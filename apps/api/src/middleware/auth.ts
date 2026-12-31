@@ -1,5 +1,6 @@
 import type { UserRole } from '@sitesage/shared';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import mongoose from 'mongoose';
 import type { AppEnv } from '../config/env.js';
 import { AppError } from '../lib/errors.js';
 import { User } from '../models/index.js';
@@ -43,6 +44,9 @@ export function createRequireAuth(env: Pick<AppEnv, 'JWT_ACCESS_SECRET'>): Reque
       }
 
       const payload = verifyAccessToken(env, token);
+      if (!mongoose.isValidObjectId(payload.sub)) {
+        throw AppError.unauthorized('Invalid access token.');
+      }
       const user = await User.findById(payload.sub).select('email name role isActive').lean();
 
       if (!user || !user.isActive) {
@@ -76,10 +80,7 @@ export function requireRole(...allowedRoles: readonly UserRole[]): RequestHandle
   };
 }
 
-export function assertOwnershipOrAdmin(
-  resourceOwnerId: string,
-  actor: AuthenticatedActor,
-): void {
+export function assertOwnershipOrAdmin(resourceOwnerId: string, actor: AuthenticatedActor): void {
   if (actor.role === 'ADMIN') return;
   if (resourceOwnerId !== actor.id) {
     throw AppError.forbidden('You do not have permission to access this resource.');

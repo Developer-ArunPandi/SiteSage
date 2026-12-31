@@ -1,6 +1,6 @@
 import { loginSchema, registerSchema, type AuthUser } from '@sitesage/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, LogOut, Shield, ShieldAlert, UserCheck } from 'lucide-react';
+import { Lock, LogOut, Shield, UserCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   Alert,
@@ -382,7 +382,6 @@ export function AuthSection() {
             <AdminUsersPanel currentUserId={currentUser.id} />
           ) : (
             <Alert variant="info">
-              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <AlertTitle>Standard USER session</AlertTitle>
               <AlertDescription>
                 Administrative user management requires the <code>ADMIN</code> role and is enforced
@@ -393,100 +392,102 @@ export function AuthSection() {
         </div>
       )}
 
-      {!sessionQuery.isPending && !currentUser && (!sessionQuery.isError || isUnauthenticatedError) && (
-        <Card className="max-w-lg">
-          <CardHeader>
-            <CardTitle>Account Access</CardTitle>
-            <CardDescription>
-              Secured with bcrypt password hashing and HttpOnly rotating JWT refresh cookies.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Tabs
-              defaultValue="login"
-              onValueChange={() => {
-                setFormError(null);
-                setFormSuccess(null);
-              }}
-            >
-              <TabsList className="w-full grid grid-cols-2">
-                <TabsTrigger value="login">Sign in</TabsTrigger>
-                <TabsTrigger value="register">Create account</TabsTrigger>
-              </TabsList>
+      {!sessionQuery.isPending &&
+        !currentUser &&
+        (!sessionQuery.isError || isUnauthenticatedError) && (
+          <Card className="max-w-lg">
+            <CardHeader>
+              <CardTitle>Account Access</CardTitle>
+              <CardDescription>
+                Secured with bcrypt password hashing and HttpOnly rotating JWT refresh cookies.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Tabs
+                defaultValue="login"
+                onValueChange={() => {
+                  setFormError(null);
+                  setFormSuccess(null);
+                }}
+              >
+                <TabsList className="w-full grid grid-cols-2">
+                  <TabsTrigger value="login">Sign in</TabsTrigger>
+                  <TabsTrigger value="register">Create account</TabsTrigger>
+                </TabsList>
 
-              <TabsContent value="login">
-                <form onSubmit={handleLogin} className="space-y-4" noValidate>
-                  <div className="space-y-2">
-                    <Label htmlFor="login-email">Email</Label>
-                    <Input
-                      id="login-email"
-                      type="email"
-                      autoComplete="email"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="you@example.com"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="login-password">Password</Label>
-                    <Input
-                      id="login-password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                    />
-                  </div>
-                  <Button type="submit" className="w-full" isLoading={loginMutation.isPending}>
-                    Sign in
-                  </Button>
-                </form>
-              </TabsContent>
+                <TabsContent value="login">
+                  <form onSubmit={handleLogin} className="space-y-4" noValidate>
+                    <div className="space-y-2">
+                      <Label htmlFor="login-email">Email</Label>
+                      <Input
+                        id="login-email"
+                        type="email"
+                        autoComplete="email"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="login-password">Password</Label>
+                      <Input
+                        id="login-password"
+                        type="password"
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                      />
+                    </div>
+                    <Button type="submit" className="w-full" isLoading={loginMutation.isPending}>
+                      Sign in
+                    </Button>
+                  </form>
+                </TabsContent>
 
-              <TabsContent value="register">
-                <form onSubmit={handleRegister} className="space-y-4" noValidate>
-                  <div className="space-y-2">
-                    <Label htmlFor="register-name">Full name</Label>
-                    <Input
-                      id="register-name"
-                      type="text"
-                      autoComplete="name"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      placeholder="Alex Developer"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="register-email">Email</Label>
-                    <Input
-                      id="register-email"
-                      type="email"
-                      autoComplete="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="you@example.com"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="register-password">Password</Label>
-                    <Input
-                      id="register-password"
-                      type="password"
-                      autoComplete="new-password"
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="Min 8 chars, letter & number"
-                    />
-                  </div>
-                  <Button type="submit" className="w-full" isLoading={registerMutation.isPending}>
-                    Create account
-                  </Button>
-                </form>
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
-      )}
+                <TabsContent value="register">
+                  <form onSubmit={handleRegister} className="space-y-4" noValidate>
+                    <div className="space-y-2">
+                      <Label htmlFor="register-name">Full name</Label>
+                      <Input
+                        id="register-name"
+                        type="text"
+                        autoComplete="name"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        placeholder="Alex Developer"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="register-email">Email</Label>
+                      <Input
+                        id="register-email"
+                        type="email"
+                        autoComplete="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="register-password">Password</Label>
+                      <Input
+                        id="register-password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="Min 8 chars, letter & number"
+                      />
+                    </div>
+                    <Button type="submit" className="w-full" isLoading={registerMutation.isPending}>
+                      Create account
+                    </Button>
+                  </form>
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+        )}
     </section>
   );
 }

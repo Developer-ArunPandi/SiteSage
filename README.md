@@ -69,12 +69,19 @@ npm run dev:web   # http://localhost:5173
 - **Security middleware:** `helmet`, strict allowlist `cors` (no wildcards), `express-rate-limit`, `X-Request-Id` correlation, Zod request validator, and centralized error handling (`400`/`403`/`404`/`409`/`413`/`429`/`500`/`503`)
 - **Health endpoints:** `GET /api/v1`, `GET /api/v1/health`, and `GET /api/v1/health/ready` (pings MongoDB)
 
+## Authentication & RBAC (Phase 3)
+
+- **Backend auth (`apps/api/src/modules/auth/`):** `bcrypt` password hashing, HttpOnly `SameSite=Lax` cookies with HS256 JWT access tokens and rotating SHA-256-hashed refresh sessions (`refresh_sessions` MongoDB collection with TTL index and token-reuse family revocation)
+- **RBAC:** `USER` and `ADMIN` roles enforced server-side (`createRequireAuth`, `requireRole`, `assertOwnershipOrAdmin`); registration always assigns `USER`
+- **Dedicated auth rate limiter:** `AUTH_RATE_LIMIT_MAX_REQUESTS` on `/auth/register`, `/auth/login`, `/auth/refresh`
+- **Frontend (`apps/web/src/components/auth/AuthSection.tsx`):** TanStack Query session/auth integration with single-flight 401 refresh retry, Zod client validation, loading/empty/error/success states, and role-gated ADMIN user directory
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
 - [x] **Phase 1:** UI design system
 - [x] **Phase 2:** Database and backend foundation
-- [ ] **Phase 3:** Authentication and RBAC
+- [x] **Phase 3:** Authentication and RBAC
 - [ ] **Phase 4:** Dashboard and URL submission
 - [ ] **Phase 5:** Secure browser scanning
 - [ ] **Phase 6:** Performance audit
