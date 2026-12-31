@@ -11,10 +11,30 @@ export {
   type UserRole,
 } from './constants.js';
 
-export type {
-  ApiErrorDetail,
-  ApiErrorResponse,
-  ApiResponse,
-  ApiSuccessResponse,
-  HealthStatus,
+export {
+  API_ERROR_CODES,
+  type ApiErrorCode,
+  type ApiErrorDetail,
+  type ApiErrorResponse,
+  type ApiInfo,
+  type ApiMeta,
+  type ApiResponse,
+  type ApiSuccessResponse,
+  type DatabaseConnectionState,
+  type HealthStatus,
+  type PaginatedResponse,
+  type PaginationMeta,
+  type ReadinessStatus,
 } from './api.js';
+
+export {
+  adminListUsersQuerySchema,
+  loginSchema,
+  registerSchema,
+  updateUserRoleSchema,
+  updateUserStatusSchema,
+  type AuthSessionResponse,
+  type AuthUser,
+  type LoginInput,
+  type RegisterInput,
+} from './auth.js';

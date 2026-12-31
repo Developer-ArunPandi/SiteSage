@@ -1,0 +1,239 @@
+import { AUDIT_STATUSES, type AuditStatus } from '@sitesage/shared';
+import mongoose, { type HydratedDocument, type Model, Schema, type Types } from 'mongoose';
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username || parsed.password || /^https?:\/\/[^/?#]*@/i.test(value)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface IAuditScores {
+  overall: number | null;
+  performance: number | null;
+  seo: number | null;
+  accessibility: number | null;
+  responsive: number | null;
+  technical: number | null;
+}
+
+export interface IAuditSummary {
+  totalFindings: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+}
+
+export interface IAuditScanMeta {
+  finalUrl: string | null;
+  httpStatus: number | null;
+  loadTimeMs: number | null;
+  pageTitle: string | null;
+  redirectCount: number;
+  viewportsTested: string[];
+}
+
+export interface IAudit {
+  userId: Types.ObjectId;
+  targetUrl: string;
+  normalizedUrl: string;
+  hostname: string;
+  status: AuditStatus;
+  scores: IAuditScores;
+  summary: IAuditSummary;
+  scanMeta: IAuditScanMeta;
+  errorMessage: string | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type AuditDocument = HydratedDocument<IAudit>;
+export type AuditModel = Model<IAudit>;
+
+const scoreField = {
+  type: Number,
+  min: [0, 'Score cannot be less than 0.'] as [number, string],
+  max: [100, 'Score cannot exceed 100.'] as [number, string],
+  default: null,
+};
+
+const nonNegativeIntField = {
+  type: Number,
+  min: [0, 'Count cannot be negative.'] as [number, string],
+  default: 0,
+  validate: {
+    validator: (value: number) => Number.isInteger(value),
+    message: 'Count must be an integer.',
+  },
+};
+
+const auditScoresSchema = new Schema<IAuditScores>(
+  {
+    overall: scoreField,
+    performance: scoreField,
+    seo: scoreField,
+    accessibility: scoreField,
+    responsive: scoreField,
+    technical: scoreField,
+  },
+  { _id: false },
+);
+
+const auditSummarySchema = new Schema<IAuditSummary>(
+  {
+    totalFindings: nonNegativeIntField,
+    critical: nonNegativeIntField,
+    high: nonNegativeIntField,
+    medium: nonNegativeIntField,
+    low: nonNegativeIntField,
+    info: nonNegativeIntField,
+  },
+  { _id: false },
+);
+
+const auditScanMetaSchema = new Schema<IAuditScanMeta>(
+  {
+    finalUrl: {
+      type: String,
+      trim: true,
+      maxlength: [2048, 'Final URL must not exceed 2048 characters.'],
+      default: null,
+    },
+    httpStatus: {
+      type: Number,
+      min: [100, 'HTTP status must be >= 100.'],
+      max: [599, 'HTTP status must be <= 599.'],
+      default: null,
+    },
+    loadTimeMs: {
+      type: Number,
+      min: [0, 'Load time cannot be negative.'],
+      default: null,
+    },
+    pageTitle: {
+      type: String,
+      trim: true,
+      maxlength: [512, 'Page title must not exceed 512 characters.'],
+      default: null,
+    },
+    redirectCount: {
+      ...nonNegativeIntField,
+      max: [20, 'Redirect count exceeds limit.'] as [number, string],
+    },
+    viewportsTested: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (value: string[]) => value.length <= 10,
+        message: 'At most 10 viewports may be recorded.',
+      },
+    },
+  },
+  { _id: false },
+);
+
+function transformAudit(_doc: unknown, ret: Record<string, unknown>) {
+  ret.id = String(ret._id);
+  delete ret._id;
+  delete ret.__v;
+  return ret;
+}
+
+const auditSchema = new Schema<IAudit>(
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'Audit owner userId is required.'],
+      index: true,
+    },
+    targetUrl: {
+      type: String,
+      required: [true, 'Target URL is required.'],
+      trim: true,
+      maxlength: [2048, 'Target URL must not exceed 2048 characters.'],
+      validate: {
+        validator: isHttpUrl,
+        message: 'Target URL must be a valid http:// or https:// URL.',
+      },
+    },
+    normalizedUrl: {
+      type: String,
+      required: [true, 'Normalized URL is required.'],
+      trim: true,
+      maxlength: [2048, 'Normalized URL must not exceed 2048 characters.'],
+      validate: {
+        validator: isHttpUrl,
+        message: 'Normalized URL must be a valid http:// or https:// URL.',
+      },
+    },
+    hostname: {
+      type: String,
+      required: [true, 'Hostname is required.'],
+      lowercase: true,
+      trim: true,
+      maxlength: [253, 'Hostname must not exceed 253 characters.'],
+    },
+    status: {
+      type: String,
+      enum: {
+        values: AUDIT_STATUSES,
+        message: 'Invalid audit status.',
+      },
+      default: 'queued',
+      required: true,
+    },
+    scores: {
+      type: auditScoresSchema,
+      default: () => ({}),
+    },
+    summary: {
+      type: auditSummarySchema,
+      default: () => ({}),
+    },
+    scanMeta: {
+      type: auditScanMetaSchema,
+      default: () => ({}),
+    },
+    errorMessage: {
+      type: String,
+      trim: true,
+      maxlength: [1000, 'Error message must not exceed 1000 characters.'],
+      default: null,
+    },
+    startedAt: {
+      type: Date,
+      default: null,
+    },
+    completedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    collection: 'audits',
+    timestamps: true,
+    strict: true,
+    toJSON: { transform: transformAudit },
+    toObject: { transform: transformAudit },
+  },
+);
+
+auditSchema.index({ userId: 1, createdAt: -1 });
+auditSchema.index({ userId: 1, normalizedUrl: 1, createdAt: -1 });
+auditSchema.index({ status: 1, createdAt: 1 });
+
+export const Audit: AuditModel =
+  (mongoose.models.Audit as AuditModel | undefined) ?? mongoose.model<IAudit>('Audit', auditSchema);

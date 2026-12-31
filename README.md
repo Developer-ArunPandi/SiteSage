@@ -62,11 +62,18 @@ npm run dev:web   # http://localhost:5173
 - **Brand SVG assets (`apps/web/public/brand/`):** `sitesage-mark.svg`, `favicon.svg`, `sitesage-logo.svg`, and `sitesage-logo-dark.svg`
 - **Theme & layout:** Dark-first `ThemeProvider` + `ThemeToggle` (persisted in `localStorage`) and responsive `AppShell` with Escape-dismissible mobile drawer navigation
 
+## Backend & Database Foundation (Phase 2)
+
+- **MongoDB / Mongoose models (`apps/api/src/models/`):** `User`, `Audit`, and `AuditFinding` with strict schemas, indexes, timestamps, ownership fields (`userId`), password redaction (`select: false` + JSON transform), and nullable audit scores (no fake defaults)
+- **REST API documentation:** [docs/API.md](docs/API.md)
+- **Security middleware:** `helmet`, strict allowlist `cors` (no wildcards), `express-rate-limit`, `X-Request-Id` correlation, Zod request validator, and centralized error handling (`400`/`403`/`404`/`409`/`413`/`429`/`500`/`503`)
+- **Health endpoints:** `GET /api/v1`, `GET /api/v1/health`, and `GET /api/v1/health/ready` (pings MongoDB)
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
 - [x] **Phase 1:** UI design system
-- [ ] **Phase 2:** Database and backend foundation
+- [x] **Phase 2:** Database and backend foundation
 - [ ] **Phase 3:** Authentication and RBAC
 - [ ] **Phase 4:** Dashboard and URL submission
 - [ ] **Phase 5:** Secure browser scanning

@@ -1,98 +1,38 @@
-import express, { type NextFunction, type Request, type Response } from 'express';
-import type { ApiErrorResponse, ApiSuccessResponse, HealthStatus } from '@sitesage/shared';
+import cookieParser from 'cookie-parser';
+import express from 'express';
 import type { AppEnv } from './config/env.js';
+import { createErrorHandler } from './middleware/error-handler.js';
+import { notFoundHandler } from './middleware/not-found.js';
+import { requestIdMiddleware } from './middleware/request-id.js';
+import {
+  createCorsMiddleware,
+  createRateLimiter,
+  createSecurityHeaders,
+} from './middleware/security.js';
+import { type ApiRouterOptions, createApiRouter } from './routes/index.js';
 
-function createMeta() {
-  return {
-    timestamp: new Date().toISOString(),
-  };
-}
+export { createErrorHandler } from './middleware/error-handler.js';
 
-function getErrorProperty(err: unknown, key: string): unknown {
-  if (typeof err === 'object' && err !== null && key in err) {
-    return (err as Record<string, unknown>)[key];
-  }
-  return undefined;
-}
+export type CreateAppOptions = ApiRouterOptions;
 
-export function createErrorHandler(env: Pick<AppEnv, 'NODE_ENV'>) {
-  return (err: unknown, _req: Request, res: Response<ApiErrorResponse>, _next: NextFunction) => {
-    const status = getErrorProperty(err, 'status');
-    const type = getErrorProperty(err, 'type');
-
-    if (err instanceof SyntaxError && (status === 400 || type === 'entity.parse.failed')) {
-      res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_JSON',
-          message: 'Request body contains malformed JSON.',
-        },
-        meta: createMeta(),
-      });
-      return;
-    }
-
-    if (status === 413 || type === 'entity.too.large') {
-      res.status(413).json({
-        success: false,
-        error: {
-          code: 'PAYLOAD_TOO_LARGE',
-          message: 'Request body exceeds the maximum allowed size of 1 MB.',
-        },
-        meta: createMeta(),
-      });
-      return;
-    }
-
-    if (env.NODE_ENV !== 'test') {
-      console.error('[sitesage-api] Unhandled error:', err);
-    }
-
-    res.status(500).json({
-      success: false,
-      error: {
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'An unexpected error occurred.',
-      },
-      meta: createMeta(),
-    });
-  };
-}
-
-export function createApp(env: AppEnv) {
+export function createApp(env: AppEnv, options: CreateAppOptions = {}) {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.TRUST_PROXY) {
+    app.set('trust proxy', 1);
+  }
+
+  app.use(requestIdMiddleware);
+  app.use(createSecurityHeaders());
+  app.use(createCorsMiddleware(env.CORS_ORIGINS));
+  app.use(createRateLimiter(env));
+  app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get(
-    `${env.API_PREFIX}/health`,
-    (_req: Request, res: Response<ApiSuccessResponse<HealthStatus>>) => {
-      res.status(200).json({
-        success: true,
-        data: {
-          status: 'ok',
-          service: 'sitesage-api',
-          version: '0.1.0',
-          environment: env.NODE_ENV,
-          uptimeSeconds: Math.floor(process.uptime()),
-        },
-        meta: createMeta(),
-      });
-    },
-  );
+  app.use(env.API_PREFIX, createApiRouter(env, options));
 
-  app.use((_req: Request, res: Response<ApiErrorResponse>) => {
-    res.status(404).json({
-      success: false,
-      error: {
-        code: 'NOT_FOUND',
-        message: 'The requested endpoint does not exist.',
-      },
-      meta: createMeta(),
-    });
-  });
-
+  app.use(notFoundHandler);
   app.use(createErrorHandler(env));
 
   return app;
