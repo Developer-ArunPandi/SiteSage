@@ -16,13 +16,11 @@ import { validateRequest } from '../middleware/validate.js';
 import { User } from '../models/index.js';
 import { revokeAllUserSessions, toAuthUser } from '../modules/auth/auth.service.js';
 
+import { escapeRegex } from '../lib/regex.js';
+
 const objectIdParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid user identifier.'),
 });
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 export function createAdminRouter(env: AppEnv) {
   const router = Router();

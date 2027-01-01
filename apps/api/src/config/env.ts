@@ -67,6 +67,7 @@ const envSchema = z
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(86_400_000).default(900_000),
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(100_000).default(100),
     AUTH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(20),
+    AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(30),
     TRUST_PROXY: z
       .enum(['true', 'false'])
       .optional()
@@ -144,6 +145,7 @@ export interface AppEnv {
   RATE_LIMIT_WINDOW_MS: number;
   RATE_LIMIT_MAX_REQUESTS: number;
   AUTH_RATE_LIMIT_MAX_REQUESTS: number;
+  AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS: number;
   TRUST_PROXY: boolean;
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
@@ -194,6 +196,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     RATE_LIMIT_WINDOW_MS: parsed.data.RATE_LIMIT_WINDOW_MS,
     RATE_LIMIT_MAX_REQUESTS: parsed.data.RATE_LIMIT_MAX_REQUESTS,
     AUTH_RATE_LIMIT_MAX_REQUESTS: parsed.data.AUTH_RATE_LIMIT_MAX_REQUESTS,
+    AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS: parsed.data.AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS,
     TRUST_PROXY: parsed.data.TRUST_PROXY,
     JWT_ACCESS_SECRET: accessSecret,
     JWT_REFRESH_SECRET: refreshSecret,

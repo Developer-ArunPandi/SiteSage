@@ -38,3 +38,19 @@ export {
   type LoginInput,
   type RegisterInput,
 } from './auth.js';
+
+export {
+  createAuditSchema,
+  listAuditsQuerySchema,
+  MAX_URL_LENGTH,
+  validateAndNormalizeTargetUrl,
+  type AuditDashboardStatsDto,
+  type AuditDto,
+  type AuditScanMetaDto,
+  type AuditScoresDto,
+  type AuditSummaryDto,
+  type CreateAuditInput,
+  type ListAuditsQuery,
+  type NormalizedTargetUrl,
+  type UrlCheckResult,
+} from './audits.js';

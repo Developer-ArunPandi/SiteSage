@@ -101,6 +101,35 @@ Authentication uses short-lived HS256 JWT access tokens (`ss_access`, HttpOnly, 
 
 - Body: `{ isActive: boolean }`. Prevents self-deactivation (`400 BAD_REQUEST`). Deactivating a user immediately revokes all active refresh sessions.
 
+## Audit Submission & Dashboard Endpoints (Phase 4)
+
+All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cookie or `Authorization: Bearer <token>`). Audits always start with `status: "queued"` and `scores: { overall: null, ... }` (no fake scores). Real Playwright scanning begins in Phase 5.
+
+### `POST /api/v1/audits`
+
+- Body: `{ url }` (max 2048 chars, `http:`/`https:` only, no embedded credentials, obvious localhost/private/link-local IPv4/IPv6 literals rejected). Rate-limited by `AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS`.
+- Ignores any client-supplied `userId`, `status`, or `scores`.
+- **201 Created**: `{ audit }`. **400**: validation error. **429**: rate limit exceeded.
+
+### `GET /api/v1/audits`
+
+- Query: `page` (default `1`), `limit` (default `10`, max `100`), optional `status`, optional `search` (regex-escaped against ReDoS).
+- Strictly scoped to the authenticated user's `userId`.
+- **200 OK**: paginated `{ items, pagination }`.
+
+### `GET /api/v1/audits/stats`
+
+- Real MongoDB aggregation returning `{ totalAudits, queued, running, completed, failed, averageOverallScore }` (`averageOverallScore` is `null` when no completed audits have scores).
+
+### `GET /api/v1/audits/:id`
+
+- Enforces `assertOwnershipOrAdmin`. **200 OK**: `{ audit }`. **400**: invalid ObjectId. **403**: forbidden. **404**: not found.
+
+### `DELETE /api/v1/audits/:id`
+
+- Enforces `assertOwnershipOrAdmin`. Permanently deletes the audit and cascades `AuditFinding.deleteMany({ auditId })`.
+- **200 OK**: `{ deleted: true, id }`.
+
 ## Error Codes
 
 | Code                    | HTTP Status | Meaning                                            |

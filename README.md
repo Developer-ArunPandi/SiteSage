@@ -76,13 +76,19 @@ npm run dev:web   # http://localhost:5173
 - **Dedicated auth rate limiter:** `AUTH_RATE_LIMIT_MAX_REQUESTS` on `/auth/register`, `/auth/login`, `/auth/refresh`
 - **Frontend (`apps/web/src/components/auth/AuthSection.tsx`):** TanStack Query session/auth integration with single-flight 401 refresh retry, Zod client validation, loading/empty/error/success states, and role-gated ADMIN user directory
 
+## Dashboard & URL Submission (Phase 4)
+
+- **Shared URL validation & normalization (`packages/shared/src/audits.ts`):** single source of truth used by both frontend and backend (blocks non-`http(s)`, embedded credentials, and obvious localhost/private/link-local literals; full DNS/redirect SSRF hardening runs in Phase 5)
+- **Backend API (`/api/v1/audits`):** `POST`, `GET` (paginated/filtered/ReDoS-safe search), `GET /stats` (MongoDB aggregation), `GET /:id`, `DELETE /:id` (cascades `AuditFinding` cleanup) — all auth-protected with strict ownership verification and dedicated submit rate limiter
+- **Frontend (`apps/web/src/components/dashboard/DashboardSection.tsx`):** Zustand filter/pagination store + TanStack Query live integration, real KPI cards (`—` when no scores exist), details & delete confirmation dialogs, and loading/empty/error/success states
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
 - [x] **Phase 1:** UI design system
 - [x] **Phase 2:** Database and backend foundation
 - [x] **Phase 3:** Authentication and RBAC
-- [ ] **Phase 4:** Dashboard and URL submission
+- [x] **Phase 4:** Dashboard and URL submission
 - [ ] **Phase 5:** Secure browser scanning
 - [ ] **Phase 6:** Performance audit
 - [ ] **Phase 7:** SEO audit

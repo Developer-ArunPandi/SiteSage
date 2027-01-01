@@ -108,11 +108,11 @@ describe('DesignSystem interactions', () => {
   it('marks the active navigation item with aria-current', () => {
     render(<App />);
     const desktopNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    const dashboardLink = desktopNav.querySelector('a[href="#dashboard"]');
     const tokensLink = desktopNav.querySelector('a[href="#tokens"]');
-    const typographyLink = desktopNav.querySelector('a[href="#typography"]');
 
-    expect(tokensLink).toHaveAttribute('aria-current', 'true');
-    expect(typographyLink).not.toHaveAttribute('aria-current');
+    expect(dashboardLink).toHaveAttribute('aria-current', 'true');
+    expect(tokensLink).not.toHaveAttribute('aria-current');
   });
 
   it('announces copy feedback for hex tokens including clipboard failure', async () => {

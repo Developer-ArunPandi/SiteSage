@@ -83,3 +83,22 @@ export function createAuthRateLimiter(
     },
   });
 }
+
+export function createAuditSubmitRateLimiter(
+  env: Pick<AppEnv, 'RATE_LIMIT_WINDOW_MS' | 'AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS'>,
+): RequestHandler {
+  return rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    limit: env.AUDIT_SUBMIT_RATE_LIMIT_MAX_REQUESTS,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler(_req, res) {
+      sendError(
+        res,
+        429,
+        API_ERROR_CODES.RATE_LIMIT_EXCEEDED,
+        'Too many audit submissions. Please try again later.',
+      );
+    },
+  });
+}

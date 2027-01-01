@@ -1,0 +1,258 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DashboardSection } from '@/components/dashboard/DashboardSection';
+import { useDashboardStore } from '@/stores/dashboard-store';
+
+function renderDashboard() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <DashboardSection />
+    </QueryClientProvider>,
+  );
+}
+
+const mockUser = {
+  id: '507f1f77bcf86cd799439011',
+  email: 'dev@example.com',
+  name: 'Dev User',
+  role: 'USER',
+  isActive: true,
+  lastLoginAt: null,
+  createdAt: '2027-01-01T00:00:00.000Z',
+  updatedAt: '2027-01-01T00:00:00.000Z',
+};
+
+const mockAudit = {
+  id: '507f1f77bcf86cd799439022',
+  userId: mockUser.id,
+  targetUrl: 'https://example.com',
+  normalizedUrl: 'https://example.com/',
+  hostname: 'example.com',
+  status: 'queued',
+  scores: {
+    overall: null,
+    performance: null,
+    seo: null,
+    accessibility: null,
+    responsive: null,
+    technical: null,
+  },
+  summary: { totalFindings: 0, critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  scanMeta: {
+    finalUrl: null,
+    httpStatus: null,
+    loadTimeMs: null,
+    pageTitle: null,
+    redirectCount: 0,
+    viewportsTested: [],
+  },
+  errorMessage: null,
+  startedAt: null,
+  completedAt: null,
+  createdAt: '2027-01-01T03:00:00.000Z',
+  updatedAt: '2027-01-01T03:00:00.000Z',
+};
+
+describe('DashboardSection', () => {
+  beforeEach(() => {
+    useDashboardStore.getState().resetFilters();
+  });
+
+  it('prompts sign-in when unauthenticated with zero fake metrics', async () => {
+    renderDashboard();
+
+    expect(await screen.findByText('Sign in to submit websites')).toBeInTheDocument();
+    expect(screen.queryByText('Total Audits')).not.toBeInTheDocument();
+  });
+
+  it('shows service error state on non-401 session errors instead of sign-in prompt', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: 'INTERNAL_SERVER_ERROR', message: 'Backend unreachable.' },
+          }),
+          { status: 500 },
+        ),
+      ),
+    );
+
+    renderDashboard();
+
+    expect(await screen.findByText('Dashboard service unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Backend unreachable.')).toBeInTheDocument();
+    expect(screen.queryByText('Sign in to submit websites')).not.toBeInTheDocument();
+  });
+
+  it('shows delete error inside the confirmation dialog when deletion fails', async () => {
+    const user = userEvent.setup();
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: 1,
+                running: 0,
+                completed: 0,
+                failed: 0,
+                averageOverallScore: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (init?.method === 'DELETE') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: false,
+              error: { code: 'INTERNAL_SERVER_ERROR', message: 'Delete failed.' },
+            }),
+            { status: 500 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [mockAudit],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete audit for example.com' }));
+    await user.click(screen.getByRole('button', { name: 'Delete audit' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete failed.');
+  });
+
+  it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {
+    const user = userEvent.setup();
+    let storedAudits = [mockAudit];
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: storedAudits.length,
+                queued: storedAudits.length,
+                running: 0,
+                completed: 0,
+                failed: 0,
+                averageOverallScore: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes('/audits') && init?.method === 'POST') {
+        const created = {
+          ...mockAudit,
+          id: '507f1f77bcf86cd799439033',
+          hostname: 'docs.example.com',
+          normalizedUrl: 'https://docs.example.com/',
+        };
+        storedAudits = [created, ...storedAudits];
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { audit: created } }), {
+            status: 201,
+          }),
+        );
+      }
+      if (url.includes('/audits/') && init?.method === 'DELETE') {
+        storedAudits = storedAudits.filter((a) => !url.endsWith(a.id));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ success: true, data: { deleted: true, id: mockAudit.id } }),
+            {
+              status: 200,
+            },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: storedAudits,
+              pagination: { page: 1, limit: 10, total: storedAudits.length, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+
+    // Reject localhost client-side
+    const urlInput = screen.getByLabelText('Website URL');
+    await user.type(urlInput, 'http://localhost:3000');
+    await user.click(screen.getByRole('button', { name: 'Submit URL' }));
+    expect(
+      await screen.findByText(
+        'Localhost, private network, and link-local destinations are not allowed.',
+      ),
+    ).toBeInTheDocument();
+
+    // Submit valid public URL
+    await user.clear(urlInput);
+    await user.type(urlInput, 'https://docs.example.com');
+    await user.click(screen.getByRole('button', { name: 'Submit URL' }));
+    expect(await screen.findByText('Queued audit for docs.example.com.')).toBeInTheDocument();
+
+    // Open details modal
+    const detailButtons = screen.getAllByRole('button', { name: 'Details' });
+    await user.click(detailButtons[0]!);
+    expect(await screen.findByText('Pending scan')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    // Delete audit with confirmation dialog and verify row disappears
+    await user.click(screen.getByRole('button', { name: 'Delete audit for example.com' }));
+    expect(await screen.findByText('Delete audit?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete audit' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('example.com')).not.toBeInTheDocument());
+  });
+});
