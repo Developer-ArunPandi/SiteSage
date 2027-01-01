@@ -78,6 +78,13 @@ const envSchema = z
     REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(2_592_000).default(604_800),
     BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    SCANNER_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(120_000).default(45_000),
+    SCANNER_MAX_REDIRECTS: z.coerce.number().int().min(0).max(10).default(5),
+    SCANNER_MAX_CONCURRENT: z.coerce.number().int().min(1).max(10).default(2),
+    SCANNER_DISABLE_CHROMIUM_SANDBOX: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((value) => value === 'true'),
   })
   .superRefine((data, ctx) => {
     const isProd = data.NODE_ENV === 'production';
@@ -153,6 +160,10 @@ export interface AppEnv {
   REFRESH_TOKEN_TTL_SECONDS: number;
   BCRYPT_ROUNDS: number;
   COOKIE_SECURE: boolean;
+  SCANNER_TIMEOUT_MS: number;
+  SCANNER_MAX_REDIRECTS: number;
+  SCANNER_MAX_CONCURRENT: number;
+  SCANNER_DISABLE_CHROMIUM_SANDBOX: boolean;
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -204,5 +215,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     REFRESH_TOKEN_TTL_SECONDS: parsed.data.REFRESH_TOKEN_TTL_SECONDS,
     BCRYPT_ROUNDS: parsed.data.BCRYPT_ROUNDS,
     COOKIE_SECURE: cookieSecure,
+    SCANNER_TIMEOUT_MS: parsed.data.SCANNER_TIMEOUT_MS,
+    SCANNER_MAX_REDIRECTS: parsed.data.SCANNER_MAX_REDIRECTS,
+    SCANNER_MAX_CONCURRENT: parsed.data.SCANNER_MAX_CONCURRENT,
+    SCANNER_DISABLE_CHROMIUM_SANDBOX: parsed.data.SCANNER_DISABLE_CHROMIUM_SANDBOX,
   };
 }

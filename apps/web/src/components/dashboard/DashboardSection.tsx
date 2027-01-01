@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Globe,
   LayoutDashboard,
+  Play,
   Plus,
   Search,
   Trash2,
@@ -44,7 +45,13 @@ import {
   Separator,
 } from '@/components/ui';
 import { ApiClientError } from '@/lib/api-client';
-import { createAudit, deleteAudit, fetchAudits, fetchAuditStats } from '@/lib/audits-api';
+import {
+  createAudit,
+  deleteAudit,
+  fetchAudits,
+  fetchAuditStats,
+  triggerAuditScan,
+} from '@/lib/audits-api';
 import { fetchCurrentUser } from '@/lib/auth-api';
 import { useDashboardStore, type AuditStatusFilter } from '@/stores/dashboard-store';
 
@@ -89,6 +96,8 @@ export function DashboardSection() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [scanActionError, setScanActionError] = useState<string | null>(null);
+  const [scanningAuditId, setScanningAuditId] = useState<string | null>(null);
   const [inspectAudit, setInspectAudit] = useState<AuditDto | null>(null);
   const [confirmDeleteAudit, setConfirmDeleteAudit] = useState<AuditDto | null>(null);
 
@@ -105,6 +114,7 @@ export function DashboardSection() {
     queryFn: fetchAuditStats,
     enabled: Boolean(currentUser),
     retry: false,
+    refetchInterval: (query) => (query.state.data && query.state.data.running > 0 ? 3000 : false),
   });
 
   const auditsQuery = useQuery({
@@ -118,6 +128,8 @@ export function DashboardSection() {
       }),
     enabled: Boolean(currentUser),
     retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.status === 'running') ? 3000 : false,
   });
 
   const submitMutation = useMutation({
@@ -149,6 +161,25 @@ export function DashboardSection() {
     },
     onError: (err) => {
       setDeleteError(getFriendlyError(err));
+    },
+  });
+
+  const scanMutation = useMutation({
+    mutationFn: (auditId: string) => triggerAuditScan(auditId),
+    onMutate: (auditId) => {
+      setScanActionError(null);
+      setScanningAuditId(auditId);
+    },
+    onSuccess: (data) => {
+      setSubmitSuccess(`Scan started for ${data.audit.hostname}.`);
+      void queryClient.invalidateQueries({ queryKey: AUDITS_KEY });
+      void queryClient.invalidateQueries({ queryKey: AUDIT_STATS_KEY });
+    },
+    onError: (err) => {
+      setScanActionError(getFriendlyError(err));
+    },
+    onSettled: () => {
+      setScanningAuditId(null);
     },
   });
 
@@ -377,6 +408,13 @@ export function DashboardSection() {
             </CardHeader>
 
             <CardContent className="space-y-4">
+              {scanActionError && (
+                <Alert variant="danger">
+                  <AlertTitle>Scan could not start</AlertTitle>
+                  <AlertDescription>{scanActionError}</AlertDescription>
+                </Alert>
+              )}
+
               {auditsQuery.isPending && (
                 <LoadingState
                   title="Loading audit history..."
@@ -452,6 +490,24 @@ export function DashboardSection() {
                             </td>
                             <td className="py-3 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5">
+                                {(audit.status === 'queued' || audit.status === 'failed') && (
+                                  <Button
+                                    size="sm"
+                                    variant="default"
+                                    isLoading={scanningAuditId === audit.id}
+                                    onClick={() => scanMutation.mutate(audit.id)}
+                                  >
+                                    {scanningAuditId !== audit.id && (
+                                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                    )}
+                                    {audit.status === 'failed' ? 'Retry scan' : 'Run scan'}
+                                  </Button>
+                                )}
+                                {audit.status === 'running' && (
+                                  <Button size="sm" variant="outline" isLoading>
+                                    Scanning
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -545,6 +601,48 @@ export function DashboardSection() {
                 <span className="text-muted-foreground">Submitted</span>
                 <span className="text-xs">{formatDate(inspectAudit.createdAt)}</span>
               </div>
+              {inspectAudit.scanMeta.httpStatus !== null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">HTTP Status</span>
+                  <code className="text-xs">{inspectAudit.scanMeta.httpStatus}</code>
+                </div>
+              )}
+              {inspectAudit.scanMeta.loadTimeMs !== null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Load Time</span>
+                  <code className="text-xs">{inspectAudit.scanMeta.loadTimeMs} ms</code>
+                </div>
+              )}
+              {inspectAudit.scanMeta.pageTitle && (
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-muted-foreground shrink-0">Page Title</span>
+                  <span className="text-xs text-right break-words">
+                    {inspectAudit.scanMeta.pageTitle}
+                  </span>
+                </div>
+              )}
+              {inspectAudit.scanMeta.finalUrl && (
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-muted-foreground shrink-0">Final URL</span>
+                  <code className="text-[11px] text-right break-all">
+                    {inspectAudit.scanMeta.finalUrl}
+                  </code>
+                </div>
+              )}
+              {inspectAudit.scanMeta.redirectCount > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Redirects</span>
+                  <code className="text-xs">{inspectAudit.scanMeta.redirectCount}</code>
+                </div>
+              )}
+              {inspectAudit.scanMeta.viewportsTested.length > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Viewports</span>
+                  <code className="text-xs">
+                    {inspectAudit.scanMeta.viewportsTested.join(', ')}
+                  </code>
+                </div>
+              )}
               {inspectAudit.errorMessage && (
                 <Alert variant="danger">
                   <AlertTitle>Failure reason</AlertTitle>

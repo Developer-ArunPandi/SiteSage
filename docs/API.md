@@ -121,6 +121,18 @@ All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cook
 
 - Real MongoDB aggregation returning `{ totalAudits, queued, running, completed, failed, averageOverallScore }` (`averageOverallScore` is `null` when no completed audits have scores).
 
+### `POST /api/v1/audits/:id/scan` _(Phase 5)_
+
+- Atomically transitions an owned `queued` or `failed` audit to `running` and executes the isolated headless Playwright worker behind mandatory SSRF protections (DNS resolution checks, IPv4/IPv6/mapped-IPv6/metadata blocking, protocol allowlist, per-request route interception, redirect-hop limit & revalidation, timeout, and concurrency semaphore).
+- Scores remain `null` until analyzer phases (Phases 6–10) execute.
+- **202 Accepted**: `{ audit }` (`status: "running"`). **400**: invalid ObjectId. **401**: unauthenticated. **403**: non-owner. **404**: not found. **409**: already running or completed. **429**: rate limit exceeded.
+
+### `POST /api/v1/audits/:id/scan` _(Phase 5)_
+
+- Atomically transitions an owned `queued` or `failed` audit to `running` and executes the isolated headless Playwright worker behind mandatory SSRF protections (DNS resolution checks, IPv4/IPv6/mapped-IPv6/metadata blocking, protocol allowlist, per-request route interception, redirect-hop limit & revalidation, timeout, and concurrency semaphore).
+- Scores remain `null` until analyzer phases (Phases 6–10) execute.
+- **202 Accepted**: `{ audit }` (`status: "running"`). **400**: invalid ObjectId. **401**: unauthenticated. **403**: non-owner. **404**: not found. **409**: already running or completed. **429**: rate limit exceeded.
+
 ### `GET /api/v1/audits/:id`
 
 - Enforces `assertOwnershipOrAdmin`. **200 OK**: `{ audit }`. **400**: invalid ObjectId. **403**: forbidden. **404**: not found.

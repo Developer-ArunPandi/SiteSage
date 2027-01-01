@@ -1,3 +1,4 @@
+import type { AuditDto } from '@sitesage/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,7 +28,7 @@ const mockUser = {
   updatedAt: '2027-01-01T00:00:00.000Z',
 };
 
-const mockAudit = {
+const mockAudit: AuditDto = {
   id: '507f1f77bcf86cd799439022',
   userId: mockUser.id,
   targetUrl: 'https://example.com',
@@ -151,6 +152,85 @@ describe('DashboardSection', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Delete failed.');
+  });
+
+  it('triggers a scan and displays real scan metadata inside Details dialog', async () => {
+    const user = userEvent.setup();
+    const scannedAudit: AuditDto = {
+      ...mockAudit,
+      status: 'completed',
+      scanMeta: {
+        finalUrl: 'https://example.com/',
+        httpStatus: 200,
+        loadTimeMs: 345,
+        pageTitle: 'Example Domain',
+        redirectCount: 0,
+        viewportsTested: ['1440x900'],
+      },
+    };
+    let current: AuditDto = mockAudit;
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: current.status === 'queued' ? 1 : 0,
+                running: 0,
+                completed: current.status === 'completed' ? 1 : 0,
+                failed: 0,
+                averageOverallScore: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.endsWith('/scan') && init?.method === 'POST') {
+        current = scannedAudit;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ success: true, data: { audit: { ...mockAudit, status: 'running' } } }),
+            { status: 202 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [current],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Run scan' }));
+    expect(await screen.findByText('Scan started for example.com.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('200');
+    expect(dialog).toHaveTextContent('345 ms');
+    expect(dialog).toHaveTextContent('Example Domain');
+    expect(dialog).toHaveTextContent('1440x900');
   });
 
   it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {

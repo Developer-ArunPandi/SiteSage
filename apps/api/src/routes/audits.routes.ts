@@ -15,15 +15,24 @@ import {
   getUserAuditStats,
   listUserAudits,
 } from '../modules/audits/audits.service.js';
+import {
+  createScanOrchestrator,
+  type ScanOrchestratorOptions,
+} from '../modules/scanner/scan-orchestrator.js';
 
 const objectIdParamsSchema = z.object({
   id: z.string().regex(/^[0-9a-f]{24}$/i, 'Invalid audit identifier.'),
 });
 
-export function createAuditsRouter(env: AppEnv) {
+export interface AuditsRouterOptions {
+  scannerOptions?: ScanOrchestratorOptions;
+}
+
+export function createAuditsRouter(env: AppEnv, options: AuditsRouterOptions = {}) {
   const router = Router();
   const requireAuth = createRequireAuth(env);
   const submitLimiter = createAuditSubmitRateLimiter(env);
+  const orchestrator = createScanOrchestrator(env, options.scannerOptions);
 
   router.use(requireAuth);
 
@@ -56,6 +65,17 @@ export function createAuditsRouter(env: AppEnv) {
       const { url } = req.body as z.infer<typeof createAuditSchema>;
       const audit = await createAuditSubmission(req.user, url);
       sendSuccess(res, { audit }, 201);
+    }),
+  );
+
+  router.post(
+    '/:id/scan',
+    submitLimiter,
+    validateRequest({ params: objectIdParamsSchema }),
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!req.user) throw AppError.unauthorized();
+      const audit = await orchestrator.startAuditScan(req.user, req.params.id as string);
+      sendSuccess(res, { audit }, 202);
     }),
   );
 

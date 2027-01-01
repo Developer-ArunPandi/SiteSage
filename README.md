@@ -82,6 +82,15 @@ npm run dev:web   # http://localhost:5173
 - **Backend API (`/api/v1/audits`):** `POST`, `GET` (paginated/filtered/ReDoS-safe search), `GET /stats` (MongoDB aggregation), `GET /:id`, `DELETE /:id` (cascades `AuditFinding` cleanup) — all auth-protected with strict ownership verification and dedicated submit rate limiter
 - **Frontend (`apps/web/src/components/dashboard/DashboardSection.tsx`):** Zustand filter/pagination store + TanStack Query live integration, real KPI cards (`—` when no scores exist), details & delete confirmation dialogs, and loading/empty/error/success states
 
+## Secure Browser Scanning (Phase 5)
+
+- **SSRF guard (`apps/api/src/modules/scanner/ssrf-guard.ts`):** strict `http:`/`https:` protocol allowlist, cloud metadata/internal hostname blocking, full IPv4 & IPv6 range blocking (including RFC1918, loopback, link-local, CGNAT, multicast, NAT64, 6to4, and `::ffff:` IPv4-mapped IPv6), and fail-closed DNS resolution checking every returned record
+- **Isolated Playwright worker (`apps/api/src/modules/scanner/browser-worker.ts`):** headless Chromium in isolated context (`serviceWorkers: 'block'`, `acceptDownloads: false`, `ignoreHTTPSErrors: false`), per-request `context.route` SSRF revalidation, redirect revalidation & max-hop cap, timeout, and clean resource teardown
+- **Scan orchestrator (`apps/api/src/modules/scanner/scan-orchestrator.ts`):** atomic `queued`/`failed` → `running` claim, concurrency semaphore (`SCANNER_MAX_CONCURRENT`), sanitized error persistence, and `POST /api/v1/audits/:id/scan` (`202 Accepted`)
+- **Frontend:** `Run scan` / `Retry scan` controls, conditional 3s polling while audits are running, and real `scanMeta` display in the Details dialog
+
+> **Note:** For real browser execution, ensure Chromium is installed (`npx playwright install chromium --workspace=@sitesage/api`).
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
@@ -89,7 +98,7 @@ npm run dev:web   # http://localhost:5173
 - [x] **Phase 2:** Database and backend foundation
 - [x] **Phase 3:** Authentication and RBAC
 - [x] **Phase 4:** Dashboard and URL submission
-- [ ] **Phase 5:** Secure browser scanning
+- [x] **Phase 5:** Secure browser scanning
 - [ ] **Phase 6:** Performance audit
 - [ ] **Phase 7:** SEO audit
 - [ ] **Phase 8:** Accessibility audit

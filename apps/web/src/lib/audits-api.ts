@@ -40,3 +40,9 @@ export function deleteAudit(auditId: string): Promise<{ deleted: true; id: strin
     method: 'DELETE',
   });
 }
+
+export function triggerAuditScan(auditId: string): Promise<{ audit: AuditDto }> {
+  return apiRequest<{ audit: AuditDto }>(`/audits/${auditId}/scan`, {
+    method: 'POST',
+  });
+}
