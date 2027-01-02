@@ -1,3 +1,4 @@
+import type { PerformanceMetricsDto } from '@sitesage/shared';
 import { chromium, type Browser } from 'playwright';
 import {
   isAllowedProtocol,
@@ -23,6 +24,7 @@ export interface ScanResult {
   viewportsTested: string[];
   blockedRequestCount: number;
   consoleErrorCount: number;
+  performanceMetrics?: PerformanceMetricsDto | null;
 }
 
 export type ScanRunnerFn = (targetUrl: string, config: ScanWorkerConfig) => Promise<ScanResult>;
@@ -43,6 +45,112 @@ export function countRedirectHops(request: {
 }
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
+
+// Injected into the isolated Chromium page before document scripts execute.
+// Kept as a plain JS script so apps/api stays strictly typed against Node (no global DOM lib).
+const INIT_PERF_OBSERVER_SCRIPT = `(() => {
+  const perfState = { lcpMs: null, cls: 0 };
+  Object.defineProperty(window, '__ssPerf', {
+    configurable: false,
+    enumerable: false,
+    get() {
+      return { lcpMs: perfState.lcpMs, cls: perfState.cls };
+    },
+  });
+
+  try {
+    const lcpObserver = new PerformanceObserver((list) => {
+      const entries = list.getEntries();
+      const last = entries[entries.length - 1];
+      if (last) {
+        perfState.lcpMs = last.startTime;
+      }
+    });
+    lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true });
+  } catch {
+    // Observer unsupported in this context.
+  }
+
+  try {
+    const clsObserver = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput && typeof entry.value === 'number') {
+          perfState.cls += entry.value;
+        }
+      }
+    });
+    clsObserver.observe({ type: 'layout-shift', buffered: true });
+  } catch {
+    // Observer unsupported in this context.
+  }
+})();`;
+
+const COLLECT_PERF_METRICS_SCRIPT = `(() => {
+  const perfState = window.__ssPerf;
+  const navEntries = performance.getEntriesByType('navigation');
+  const nav = navEntries[0];
+  const paintEntries = performance.getEntriesByType('paint');
+  const fcpEntry = paintEntries.find((entry) => entry.name === 'first-contentful-paint');
+  const resources = performance.getEntriesByType('resource');
+
+  let transferBytes = nav ? nav.transferSize || 0 : 0;
+  let decodedBytes = nav ? nav.decodedBodySize || 0 : 0;
+  let largeResourceCount = 0;
+  let largestResourceBytes = 0;
+  let largestResourceUrl = null;
+  const LARGE_THRESHOLD = 250 * 1024;
+
+  for (const res of resources) {
+    const size = res.transferSize || res.encodedBodySize || 0;
+    transferBytes += size;
+    decodedBytes += res.decodedBodySize || 0;
+    if (size > LARGE_THRESHOLD) {
+      largeResourceCount += 1;
+    }
+    if (size > largestResourceBytes) {
+      largestResourceBytes = size;
+      largestResourceUrl = res.name || null;
+    }
+  }
+
+  const blockingScripts = document.querySelectorAll(
+    'head script[src]:not([async]):not([defer]):not([type="module"])',
+  ).length;
+  const blockingStylesheets = document.querySelectorAll(
+    'head link[rel="stylesheet"]:not([media="print"]):not([disabled])',
+  ).length;
+
+  return {
+    ttfbMs:
+      nav && nav.responseStart > 0 && nav.responseStart >= nav.requestStart
+        ? Math.max(0, nav.responseStart - nav.requestStart)
+        : null,
+    fcpMs: fcpEntry ? Math.max(0, fcpEntry.startTime) : null,
+    lcpMs:
+      perfState && typeof perfState.lcpMs === 'number'
+        ? Math.max(0, perfState.lcpMs)
+        : null,
+    cls:
+      perfState && typeof perfState.cls === 'number'
+        ? Math.max(0, perfState.cls)
+        : null,
+    tbtMs: null,
+    domContentLoadedMs:
+      nav && nav.domContentLoadedEventEnd > 0
+        ? Math.max(0, nav.domContentLoadedEventEnd)
+        : null,
+    loadEventMs: nav && nav.loadEventEnd > 0 ? Math.max(0, nav.loadEventEnd) : null,
+    transferBytes,
+    decodedBytes,
+    requestCount: resources.length + (nav ? 1 : 0),
+    renderBlockingScripts: blockingScripts,
+    renderBlockingStylesheets: blockingStylesheets,
+    largeResourceCount,
+    largestResourceBytes: largestResourceBytes > 0 ? largestResourceBytes : null,
+    largestResourceUrl,
+    source: 'playwright',
+  };
+})()`;
 
 export async function runIsolatedBrowserScan(
   targetUrl: string,
@@ -96,6 +204,9 @@ export async function runIsolatedBrowserScan(
       const page = await context.newPage();
       page.setDefaultTimeout(config.timeoutMs);
       page.setDefaultNavigationTimeout(config.timeoutMs);
+
+      // Observe Core Web Vitals (LCP, CLS) natively before document scripts execute.
+      await page.addInitScript(INIT_PERF_OBSERVER_SCRIPT);
 
       page.on('console', (msg) => {
         if (msg.type() === 'error') {
@@ -176,6 +287,16 @@ export async function runIsolatedBrowserScan(
       const rawTitle = await page.title().catch(() => '');
       const pageTitle = rawTitle.trim().length > 0 ? rawTitle.trim().slice(0, 512) : null;
 
+      // Allow paint/LCP observers a brief window to flush entries cleanly.
+      await page
+        .waitForLoadState('load', { timeout: Math.min(config.timeoutMs, 5_000) })
+        .catch(() => undefined);
+      await page.waitForTimeout(250);
+
+      const performanceMetrics = (await page
+        .evaluate(COLLECT_PERF_METRICS_SCRIPT)
+        .catch(() => null)) as PerformanceMetricsDto | null;
+
       return {
         finalUrl: finalUrl.slice(0, 2048),
         httpStatus: response ? response.status() : null,
@@ -185,6 +306,7 @@ export async function runIsolatedBrowserScan(
         viewportsTested: [`${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}`],
         blockedRequestCount,
         consoleErrorCount,
+        performanceMetrics,
       };
     } finally {
       await context.close().catch(() => undefined);

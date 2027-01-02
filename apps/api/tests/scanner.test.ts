@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
 import { loadEnv } from '../src/config/env.js';
-import { Audit, User } from '../src/models/index.js';
+import { Audit, AuditFinding, User } from '../src/models/index.js';
 import { signAccessToken } from '../src/modules/auth/auth.service.js';
 import { ScanQueueLimiter } from '../src/modules/scanner/scan-orchestrator.js';
 import { SsrfBlockedError } from '../src/modules/scanner/ssrf-guard.js';
@@ -109,6 +109,7 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
   let userAToken = '';
   let userAId = '';
   let userBToken = '';
+  let adminToken = '';
 
   beforeAll(async () => {
     if (!mongodPath) return;
@@ -121,19 +122,21 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
     );
     await waitForMongod(mongodProc);
     await connectDatabase(`mongodb://127.0.0.1:${port}/sitesage_scan_test`);
-    await Promise.all([User.syncIndexes(), Audit.syncIndexes()]);
+    await Promise.all([User.syncIndexes(), Audit.syncIndexes(), AuditFinding.syncIndexes()]);
   }, 30_000);
 
   beforeEach(async () => {
-    await Promise.all([User.deleteMany({}), Audit.deleteMany({})]);
+    await Promise.all([User.deleteMany({}), Audit.deleteMany({}), AuditFinding.deleteMany({})]);
     const hash = await bcrypt.hash('Password123', 10);
-    const [userA, userB] = await Promise.all([
+    const [userA, userB, admin] = await Promise.all([
       User.create({ email: 'a@example.com', name: 'User A', passwordHash: hash }),
       User.create({ email: 'b@example.com', name: 'User B', passwordHash: hash }),
+      User.create({ email: 'admin@example.com', name: 'Admin', passwordHash: hash, role: 'ADMIN' }),
     ]);
     userAId = userA._id.toString();
     userAToken = signAccessToken(env, { id: userAId, role: 'USER' });
     userBToken = signAccessToken(env, { id: userB._id.toString(), role: 'USER' });
+    adminToken = signAccessToken(env, { id: admin._id.toString(), role: 'ADMIN' });
   });
 
   afterAll(async () => {
@@ -228,5 +231,209 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
     expect(failed.errorMessage).toBe(
       'Hostname resolves to a blocked private or internal IP address.',
     );
+  });
+
+  it('persists real performance scores, metrics, findings, and summary counts via GET /:id/findings', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://perf.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 1850,
+      pageTitle: 'Perf Test',
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: {
+        ttfbMs: 1200,
+        fcpMs: 2200,
+        lcpMs: 4300,
+        cls: 0.05,
+        tbtMs: null,
+        domContentLoadedMs: 1500,
+        loadEventMs: 3200,
+        transferBytes: 2_500_000,
+        decodedBytes: 3_100_000,
+        requestCount: 45,
+        renderBlockingScripts: 2,
+        renderBlockingStylesheets: 1,
+        largeResourceCount: 1,
+        largestResourceBytes: 600_000,
+        largestResourceUrl: 'https://perf.example.com/hero.jpg',
+        source: 'playwright' as const,
+      },
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const createRes = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ url: 'https://perf.example.com' });
+    const auditId = createRes.body.data.audit.id as string;
+
+    const startRes = await request(app)
+      .post(`/api/v1/audits/${auditId}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(startRes.status).toBe(202);
+
+    const completed = await waitForStatus(auditId, 'completed');
+    expect(completed.scores.performance).toBeTypeOf('number');
+    expect(completed.scores.overall).toBe(completed.scores.performance);
+    expect(completed.performanceMetrics?.lcpMs).toBe(4300);
+    expect(completed.summary.totalFindings).toBe(6);
+    expect(completed.summary.high).toBe(1);
+    expect(completed.summary.medium).toBe(3);
+    expect(completed.summary.low).toBe(2);
+
+    // Non-owner blocked from findings
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings`)
+          .set('Authorization', `Bearer ${userBToken}`)
+      ).status,
+    ).toBe(403);
+
+    // Owner retrieves persisted performance findings
+    const findingsRes = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?category=performance`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(findingsRes.status).toBe(200);
+    expect(findingsRes.body.data.pagination.total).toBe(6);
+    expect(findingsRes.body.data.items.map((f: { ruleId: string }) => f.ruleId)).toEqual(
+      expect.arrayContaining([
+        'perf-lcp-slow',
+        'perf-fcp-slow',
+        'perf-ttfb-slow',
+        'perf-page-weight-high',
+        'perf-render-blocking-scripts',
+        'perf-large-resources',
+      ]),
+    );
+
+    // Unauthenticated, invalid ID, invalid query params, not found
+    expect((await request(app).get(`/api/v1/audits/${auditId}/findings`)).status).toBe(401);
+    expect(
+      (
+        await request(app)
+          .get('/api/v1/audits/not-an-id/findings')
+          .set('Authorization', `Bearer ${userAToken}`)
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?category=invalid`)
+          .set('Authorization', `Bearer ${userAToken}`)
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?severity=extreme`)
+          .set('Authorization', `Bearer ${userAToken}`)
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?limit=999`)
+          .set('Authorization', `Bearer ${userAToken}`)
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get('/api/v1/audits/507f1f77bcf86cd799439099/findings')
+          .set('Authorization', `Bearer ${userAToken}`)
+      ).status,
+    ).toBe(404);
+
+    // Admin can access owner's findings and filter by severity
+    const adminHighRes = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?severity=high`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminHighRes.status).toBe(200);
+    expect(adminHighRes.body.data.pagination.total).toBe(1);
+    expect(adminHighRes.body.data.items[0]?.ruleId).toBe('perf-lcp-slow');
+
+    // Deterministic pagination without duplicate items
+    const page1 = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?page=1&limit=3`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    const page2 = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?page=2&limit=3`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    const page1Ids = new Set(page1.body.data.items.map((f: { id: string }) => f.id));
+    expect(page1.body.data.items).toHaveLength(3);
+    expect(page2.body.data.items).toHaveLength(3);
+    expect(page1.body.data.pagination.totalPages).toBe(2);
+    for (const item of page2.body.data.items as Array<{ id: string }>) {
+      expect(page1Ids.has(item.id)).toBe(false);
+    }
+  });
+
+  it('clears stale performance metrics and findings when a retried scan returns null metrics', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://retry.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 400,
+      pageTitle: 'Retry Page',
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: null,
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const audit = await Audit.create({
+      userId: userAId,
+      targetUrl: 'https://retry.example.com',
+      normalizedUrl: 'https://retry.example.com/',
+      hostname: 'retry.example.com',
+      status: 'failed',
+      scores: { overall: 52, performance: 52 },
+      performanceMetrics: {
+        ttfbMs: 1500,
+        fcpMs: null,
+        lcpMs: null,
+        cls: null,
+        tbtMs: null,
+        domContentLoadedMs: null,
+        loadEventMs: null,
+        transferBytes: null,
+        decodedBytes: null,
+        requestCount: null,
+        renderBlockingScripts: null,
+        renderBlockingStylesheets: null,
+        largeResourceCount: null,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright',
+      },
+      summary: { totalFindings: 1, critical: 0, high: 0, medium: 1, low: 0, info: 0 },
+    });
+    await AuditFinding.create({
+      auditId: audit._id,
+      userId: userAId,
+      category: 'performance',
+      severity: 'medium',
+      ruleId: 'perf-ttfb-slow',
+      title: 'Stale finding',
+      description: 'Old run finding',
+      source: 'playwright',
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/audits/${audit._id.toString()}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(res.status).toBe(202);
+
+    const completed = await waitForStatus(audit._id.toString(), 'completed');
+    expect(completed.performanceMetrics).toBeNull();
+    expect(completed.scores.performance).toBeNull();
+    expect(completed.scores.overall).toBeNull();
+    expect(completed.summary.totalFindings).toBe(0);
+    expect(await AuditFinding.countDocuments({ auditId: audit._id })).toBe(0);
   });
 });

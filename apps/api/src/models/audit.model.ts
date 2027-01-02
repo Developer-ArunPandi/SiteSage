@@ -1,4 +1,4 @@
-import { AUDIT_STATUSES, type AuditStatus } from '@sitesage/shared';
+import { AUDIT_STATUSES, type AuditStatus, type PerformanceMetricsSource } from '@sitesage/shared';
 import mongoose, { type HydratedDocument, type Model, Schema, type Types } from 'mongoose';
 
 function isHttpUrl(value: string): boolean {
@@ -43,6 +43,25 @@ export interface IAuditScanMeta {
   viewportsTested: string[];
 }
 
+export interface IPerformanceMetrics {
+  ttfbMs: number | null;
+  fcpMs: number | null;
+  lcpMs: number | null;
+  cls: number | null;
+  tbtMs: number | null;
+  domContentLoadedMs: number | null;
+  loadEventMs: number | null;
+  transferBytes: number | null;
+  decodedBytes: number | null;
+  requestCount: number | null;
+  renderBlockingScripts: number | null;
+  renderBlockingStylesheets: number | null;
+  largeResourceCount: number | null;
+  largestResourceBytes: number | null;
+  largestResourceUrl: string | null;
+  source: PerformanceMetricsSource;
+}
+
 export interface IAudit {
   userId: Types.ObjectId;
   targetUrl: string;
@@ -52,6 +71,7 @@ export interface IAudit {
   scores: IAuditScores;
   summary: IAuditSummary;
   scanMeta: IAuditScanMeta;
+  performanceMetrics: IPerformanceMetrics | null;
   errorMessage: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
@@ -144,6 +164,39 @@ const auditScanMetaSchema = new Schema<IAuditScanMeta>(
   { _id: false },
 );
 
+const nullableNonNegativeNumber = {
+  type: Number,
+  min: [0, 'Metric value cannot be negative.'] as [number, string],
+  default: null,
+};
+
+const performanceMetricsSchema = new Schema<IPerformanceMetrics>(
+  {
+    ttfbMs: nullableNonNegativeNumber,
+    fcpMs: nullableNonNegativeNumber,
+    lcpMs: nullableNonNegativeNumber,
+    cls: nullableNonNegativeNumber,
+    tbtMs: nullableNonNegativeNumber,
+    domContentLoadedMs: nullableNonNegativeNumber,
+    loadEventMs: nullableNonNegativeNumber,
+    transferBytes: nullableNonNegativeNumber,
+    decodedBytes: nullableNonNegativeNumber,
+    requestCount: nullableNonNegativeNumber,
+    renderBlockingScripts: nullableNonNegativeNumber,
+    renderBlockingStylesheets: nullableNonNegativeNumber,
+    largeResourceCount: nullableNonNegativeNumber,
+    largestResourceBytes: nullableNonNegativeNumber,
+    largestResourceUrl: { type: String, trim: true, maxlength: 2048, default: null },
+    source: {
+      type: String,
+      enum: ['playwright', 'lighthouse'],
+      required: true,
+      default: 'playwright',
+    },
+  },
+  { _id: false },
+);
+
 function transformAudit(_doc: unknown, ret: Record<string, unknown>) {
   ret.id = String(ret._id);
   delete ret._id;
@@ -206,6 +259,10 @@ const auditSchema = new Schema<IAudit>(
     scanMeta: {
       type: auditScanMetaSchema,
       default: () => ({}),
+    },
+    performanceMetrics: {
+      type: performanceMetricsSchema,
+      default: null,
     },
     errorMessage: {
       type: String,

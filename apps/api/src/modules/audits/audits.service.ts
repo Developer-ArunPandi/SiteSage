@@ -1,7 +1,9 @@
 import {
   type AuditDashboardStatsDto,
   type AuditDto,
+  type AuditFindingDto,
   type ListAuditsQuery,
+  type ListFindingsQuery,
   type PaginatedResponse,
   validateAndNormalizeTargetUrl,
 } from '@sitesage/shared';
@@ -9,7 +11,12 @@ import mongoose from 'mongoose';
 import { AppError } from '../../lib/errors.js';
 import { escapeRegex } from '../../lib/regex.js';
 import { assertOwnershipOrAdmin, type AuthenticatedActor } from '../../middleware/auth.js';
-import { Audit, AuditFinding, type AuditDocument } from '../../models/index.js';
+import {
+  Audit,
+  AuditFinding,
+  type AuditDocument,
+  type AuditFindingDocument,
+} from '../../models/index.js';
 
 export function toAuditDto(audit: AuditDocument): AuditDto {
   return {
@@ -43,6 +50,26 @@ export function toAuditDto(audit: AuditDocument): AuditDto {
       redirectCount: audit.scanMeta.redirectCount,
       viewportsTested: [...audit.scanMeta.viewportsTested],
     },
+    performanceMetrics: audit.performanceMetrics
+      ? {
+          ttfbMs: audit.performanceMetrics.ttfbMs,
+          fcpMs: audit.performanceMetrics.fcpMs,
+          lcpMs: audit.performanceMetrics.lcpMs,
+          cls: audit.performanceMetrics.cls,
+          tbtMs: audit.performanceMetrics.tbtMs,
+          domContentLoadedMs: audit.performanceMetrics.domContentLoadedMs,
+          loadEventMs: audit.performanceMetrics.loadEventMs,
+          transferBytes: audit.performanceMetrics.transferBytes,
+          decodedBytes: audit.performanceMetrics.decodedBytes,
+          requestCount: audit.performanceMetrics.requestCount,
+          renderBlockingScripts: audit.performanceMetrics.renderBlockingScripts,
+          renderBlockingStylesheets: audit.performanceMetrics.renderBlockingStylesheets,
+          largeResourceCount: audit.performanceMetrics.largeResourceCount,
+          largestResourceBytes: audit.performanceMetrics.largestResourceBytes,
+          largestResourceUrl: audit.performanceMetrics.largestResourceUrl,
+          source: audit.performanceMetrics.source,
+        }
+      : null,
     errorMessage: audit.errorMessage,
     startedAt: audit.startedAt ? audit.startedAt.toISOString() : null,
     completedAt: audit.completedAt ? audit.completedAt.toISOString() : null,
@@ -193,4 +220,78 @@ export async function deleteAuditByIdForActor(
   ]);
 
   return { deleted: true, id: audit._id.toString() };
+}
+
+export function toFindingDto(finding: AuditFindingDocument): AuditFindingDto {
+  return {
+    id: finding._id.toString(),
+    auditId: finding.auditId.toString(),
+    userId: finding.userId.toString(),
+    category: finding.category,
+    severity: finding.severity,
+    ruleId: finding.ruleId,
+    title: finding.title,
+    description: finding.description,
+    impact: finding.impact,
+    recommendation: finding.recommendation,
+    source: finding.source,
+    evidence: {
+      selector: finding.evidence.selector,
+      snippet: finding.evidence.snippet,
+      url: finding.evidence.url,
+      value: finding.evidence.value,
+      expected: finding.evidence.expected,
+      viewport: finding.evidence.viewport,
+    },
+    explanation: finding.explanation
+      ? {
+          summary: finding.explanation.summary,
+          whyItMatters: finding.explanation.whyItMatters,
+          howToFix: finding.explanation.howToFix,
+          steps: [...finding.explanation.steps],
+          generatedBy: finding.explanation.generatedBy,
+        }
+      : null,
+    createdAt: finding.createdAt.toISOString(),
+    updatedAt: finding.updatedAt.toISOString(),
+  };
+}
+
+export async function listAuditFindingsForActor(
+  actor: AuthenticatedActor,
+  auditId: string,
+  query: ListFindingsQuery,
+): Promise<PaginatedResponse<AuditFindingDto>> {
+  const audit = await Audit.findById(auditId).select('userId').lean();
+  if (!audit) {
+    throw AppError.notFound('Audit not found.');
+  }
+
+  assertOwnershipOrAdmin(audit.userId.toString(), actor);
+
+  const filter: Record<string, unknown> = {
+    auditId: new mongoose.Types.ObjectId(auditId),
+  };
+  if (query.category) {
+    filter.category = query.category;
+  }
+  if (query.severity) {
+    filter.severity = query.severity;
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const [items, total] = await Promise.all([
+    AuditFinding.find(filter).sort({ createdAt: -1, _id: 1 }).skip(skip).limit(query.limit),
+    AuditFinding.countDocuments(filter),
+  ]);
+
+  return {
+    items: items.map(toFindingDto),
+    pagination: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+    },
+  };
 }

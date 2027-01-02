@@ -1,7 +1,10 @@
 import type {
+  AuditCategory,
   AuditDashboardStatsDto,
   AuditDto,
+  AuditFindingDto,
   AuditStatus,
+  FindingSeverity,
   PaginatedResponse,
 } from '@sitesage/shared';
 import { apiRequest } from './api-client';
@@ -45,4 +48,27 @@ export function triggerAuditScan(auditId: string): Promise<{ audit: AuditDto }> 
   return apiRequest<{ audit: AuditDto }>(`/audits/${auditId}/scan`, {
     method: 'POST',
   });
+}
+
+export interface ListFindingsParams {
+  page?: number;
+  limit?: number;
+  category?: AuditCategory;
+  severity?: FindingSeverity;
+}
+
+export function fetchAuditFindings(
+  auditId: string,
+  params: ListFindingsParams = {},
+): Promise<PaginatedResponse<AuditFindingDto>> {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.category) qs.set('category', params.category);
+  if (params.severity) qs.set('severity', params.severity);
+  const query = qs.toString();
+  return apiRequest<PaginatedResponse<AuditFindingDto>>(
+    `/audits/${auditId}/findings${query ? `?${query}` : ''}`,
+    { method: 'GET' },
+  );
 }

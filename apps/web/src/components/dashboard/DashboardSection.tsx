@@ -53,6 +53,7 @@ import {
   triggerAuditScan,
 } from '@/lib/audits-api';
 import { fetchCurrentUser } from '@/lib/auth-api';
+import { PerformanceDetailsPanel } from '@/components/dashboard/PerformanceDetailsPanel';
 import { useDashboardStore, type AuditStatusFilter } from '@/stores/dashboard-store';
 
 const CURRENT_USER_KEY = ['auth', 'me'] as const;
@@ -98,7 +99,7 @@ export function DashboardSection() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [scanActionError, setScanActionError] = useState<string | null>(null);
   const [scanningAuditId, setScanningAuditId] = useState<string | null>(null);
-  const [inspectAudit, setInspectAudit] = useState<AuditDto | null>(null);
+  const [inspectAuditSnapshot, setInspectAuditSnapshot] = useState<AuditDto | null>(null);
   const [confirmDeleteAudit, setConfirmDeleteAudit] = useState<AuditDto | null>(null);
 
   const sessionQuery = useQuery({
@@ -200,6 +201,9 @@ export function DashboardSection() {
   const stats = statsQuery.data;
   const audits = auditsQuery.data?.items ?? [];
   const pagination = auditsQuery.data?.pagination;
+  const inspectAudit = inspectAuditSnapshot
+    ? (audits.find((item) => item.id === inspectAuditSnapshot.id) ?? inspectAuditSnapshot)
+    : null;
   const isUnauthenticatedError =
     sessionQuery.error instanceof ApiClientError && sessionQuery.error.status === 401;
 
@@ -211,7 +215,7 @@ export function DashboardSection() {
           <h2 className="text-xl font-semibold tracking-tight">Audit Dashboard</h2>
         </div>
         <Badge variant="outline" className="w-fit font-mono text-[11px]">
-          Phase 4 · URL Submission &amp; History
+          Phase 6 · Audits &amp; Performance
         </Badge>
       </div>
 
@@ -258,8 +262,8 @@ export function DashboardSection() {
               </CardTitle>
               <CardDescription>
                 Queue a public <code className="text-xs">http://</code> or{' '}
-                <code className="text-xs">https://</code> URL for engineering analysis. Automated
-                Playwright scanning and real scores run starting Phase 5.
+                <code className="text-xs">https://</code> URL for isolated Playwright scanning and
+                deterministic performance analysis.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -511,7 +515,7 @@ export function DashboardSection() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  onClick={() => setInspectAudit(audit)}
+                                  onClick={() => setInspectAuditSnapshot(audit)}
                                 >
                                   Details
                                 </Button>
@@ -566,8 +570,11 @@ export function DashboardSection() {
         </div>
       )}
 
-      <Dialog open={Boolean(inspectAudit)} onOpenChange={(open) => !open && setInspectAudit(null)}>
-        <DialogContent>
+      <Dialog
+        open={Boolean(inspectAudit)}
+        onOpenChange={(open) => !open && setInspectAuditSnapshot(null)}
+      >
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{inspectAudit?.hostname}</DialogTitle>
             <DialogDescription className="font-mono text-xs break-all">
@@ -649,6 +656,7 @@ export function DashboardSection() {
                   <AlertDescription>{inspectAudit.errorMessage}</AlertDescription>
                 </Alert>
               )}
+              <PerformanceDetailsPanel audit={inspectAudit} />
             </div>
           )}
           <DialogFooter>

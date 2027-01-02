@@ -1,4 +1,10 @@
-import { createAuditSchema, listAuditsQuerySchema, type ListAuditsQuery } from '@sitesage/shared';
+import {
+  createAuditSchema,
+  listAuditsQuerySchema,
+  listFindingsQuerySchema,
+  type ListAuditsQuery,
+  type ListFindingsQuery,
+} from '@sitesage/shared';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
@@ -13,6 +19,7 @@ import {
   deleteAuditByIdForActor,
   getAuditByIdForActor,
   getUserAuditStats,
+  listAuditFindingsForActor,
   listUserAudits,
 } from '../modules/audits/audits.service.js';
 import {
@@ -76,6 +83,17 @@ export function createAuditsRouter(env: AppEnv, options: AuditsRouterOptions = {
       if (!req.user) throw AppError.unauthorized();
       const audit = await orchestrator.startAuditScan(req.user, req.params.id as string);
       sendSuccess(res, { audit }, 202);
+    }),
+  );
+
+  router.get(
+    '/:id/findings',
+    validateRequest({ params: objectIdParamsSchema, query: listFindingsQuerySchema }),
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!req.user) throw AppError.unauthorized();
+      const query = req.query as unknown as ListFindingsQuery;
+      const result = await listAuditFindingsForActor(req.user, req.params.id as string, query);
+      sendSuccess(res, result, 200);
     }),
   );
 

@@ -1,8 +1,10 @@
 import type { AuditDto } from '@sitesage/shared';
+import mongoose from 'mongoose';
 import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../lib/errors.js';
 import { assertOwnershipOrAdmin, type AuthenticatedActor } from '../../middleware/auth.js';
-import { Audit } from '../../models/index.js';
+import { Audit, AuditFinding } from '../../models/index.js';
+import { analyzePerformance } from '../analyzers/performance/performance.analyzer.js';
 import { toAuditDto } from '../audits/audits.service.js';
 import {
   runIsolatedBrowserScan,
@@ -75,28 +77,110 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
     ...options.workerConfig,
   };
 
-  async function executeScanJob(auditId: string, normalizedUrl: string): Promise<void> {
+  async function recomputeSummaryFromFindings(auditId: string) {
+    const counts = await AuditFinding.aggregate<{ _id: string; count: number }>([
+      { $match: { auditId: new mongoose.Types.ObjectId(auditId) } },
+      { $group: { _id: '$severity', count: { $sum: 1 } } },
+    ]);
+
+    const summary = {
+      totalFindings: 0,
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0,
+    };
+
+    for (const row of counts) {
+      if (row._id === 'critical') summary.critical = row.count;
+      else if (row._id === 'high') summary.high = row.count;
+      else if (row._id === 'medium') summary.medium = row.count;
+      else if (row._id === 'low') summary.low = row.count;
+      else if (row._id === 'info') summary.info = row.count;
+      summary.totalFindings += row.count;
+    }
+
+    return summary;
+  }
+
+  async function executeScanJob(
+    auditId: string,
+    ownerUserId: string,
+    normalizedUrl: string,
+  ): Promise<void> {
     try {
       const result = await limiter.run(() => runner(normalizedUrl, config));
 
-      await Audit.updateOne(
-        { _id: auditId },
-        {
-          $set: {
-            status: 'completed',
-            completedAt: new Date(),
-            errorMessage: null,
-            scanMeta: {
-              finalUrl: result.finalUrl,
-              httpStatus: result.httpStatus,
-              loadTimeMs: result.loadTimeMs,
-              pageTitle: result.pageTitle,
-              redirectCount: result.redirectCount,
-              viewportsTested: result.viewportsTested,
-            },
-          },
+      const updateFields: Record<string, unknown> = {
+        status: 'completed',
+        completedAt: new Date(),
+        errorMessage: null,
+        scanMeta: {
+          finalUrl: result.finalUrl,
+          httpStatus: result.httpStatus,
+          loadTimeMs: result.loadTimeMs,
+          pageTitle: result.pageTitle,
+          redirectCount: result.redirectCount,
+          viewportsTested: result.viewportsTested,
         },
-      );
+      };
+
+      const currentAudit = await Audit.findById(auditId).select('scores').lean();
+
+      if (result.performanceMetrics) {
+        const perfAnalysis = analyzePerformance(result.performanceMetrics, result.finalUrl);
+        updateFields.performanceMetrics = perfAnalysis.metrics;
+        updateFields['scores.performance'] = perfAnalysis.score;
+
+        // Overall score averages only non-null real category scores.
+        const existingScores = [
+          perfAnalysis.score,
+          currentAudit?.scores.seo ?? null,
+          currentAudit?.scores.accessibility ?? null,
+          currentAudit?.scores.responsive ?? null,
+          currentAudit?.scores.technical ?? null,
+        ].filter((val): val is number => typeof val === 'number');
+
+        updateFields['scores.overall'] =
+          existingScores.length > 0
+            ? Math.round(existingScores.reduce((acc, v) => acc + v, 0) / existingScores.length)
+            : null;
+
+        await AuditFinding.deleteMany({ auditId, category: 'performance' });
+        if (perfAnalysis.findings.length > 0) {
+          await AuditFinding.insertMany(
+            perfAnalysis.findings.map((finding) => ({
+              ...finding,
+              auditId,
+              userId: ownerUserId,
+            })),
+          );
+        }
+
+        updateFields.summary = await recomputeSummaryFromFindings(auditId);
+      } else {
+        // Clear any stale performance telemetry/findings from prior runs when none were captured.
+        updateFields.performanceMetrics = null;
+        updateFields['scores.performance'] = null;
+
+        const existingScores = [
+          currentAudit?.scores.seo ?? null,
+          currentAudit?.scores.accessibility ?? null,
+          currentAudit?.scores.responsive ?? null,
+          currentAudit?.scores.technical ?? null,
+        ].filter((val): val is number => typeof val === 'number');
+
+        updateFields['scores.overall'] =
+          existingScores.length > 0
+            ? Math.round(existingScores.reduce((acc, v) => acc + v, 0) / existingScores.length)
+            : null;
+
+        await AuditFinding.deleteMany({ auditId, category: 'performance' });
+        updateFields.summary = await recomputeSummaryFromFindings(auditId);
+      }
+
+      await Audit.updateOne({ _id: auditId }, { $set: updateFields }, { runValidators: true });
     } catch (err) {
       await Audit.updateOne(
         { _id: auditId },
@@ -141,7 +225,11 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
       throw AppError.conflict('This audit is already running or completed.');
     }
 
-    const job = executeScanJob(claimed._id.toString(), claimed.normalizedUrl);
+    const job = executeScanJob(
+      claimed._id.toString(),
+      claimed.userId.toString(),
+      claimed.normalizedUrl,
+    );
     if (awaitCompletion) {
       await job;
       const refreshed = await Audit.findById(claimed._id);

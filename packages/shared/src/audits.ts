@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { AUDIT_STATUSES, type AuditStatus } from './constants.js';
+import {
+  AUDIT_CATEGORIES,
+  AUDIT_STATUSES,
+  FINDING_SEVERITIES,
+  type AuditCategory,
+  type AuditStatus,
+  type FindingSeverity,
+} from './constants.js';
 
 export const MAX_URL_LENGTH = 2048;
 
@@ -30,6 +37,62 @@ export interface AuditScanMetaDto {
   viewportsTested: string[];
 }
 
+export type PerformanceMetricsSource = 'playwright' | 'lighthouse';
+
+export interface PerformanceMetricsDto {
+  ttfbMs: number | null;
+  fcpMs: number | null;
+  lcpMs: number | null;
+  cls: number | null;
+  tbtMs: number | null;
+  domContentLoadedMs: number | null;
+  loadEventMs: number | null;
+  transferBytes: number | null;
+  decodedBytes: number | null;
+  requestCount: number | null;
+  renderBlockingScripts: number | null;
+  renderBlockingStylesheets: number | null;
+  largeResourceCount: number | null;
+  largestResourceBytes: number | null;
+  largestResourceUrl: string | null;
+  source: PerformanceMetricsSource;
+}
+
+export interface FindingEvidenceDto {
+  selector: string | null;
+  snippet: string | null;
+  url: string | null;
+  value: string | null;
+  expected: string | null;
+  viewport: string | null;
+}
+
+export interface FindingExplanationDto {
+  summary: string;
+  whyItMatters: string;
+  howToFix: string;
+  steps: string[];
+  generatedBy: 'template' | 'local-ai';
+}
+
+export interface AuditFindingDto {
+  id: string;
+  auditId: string;
+  userId: string;
+  category: AuditCategory;
+  severity: FindingSeverity;
+  ruleId: string;
+  title: string;
+  description: string;
+  impact: string;
+  recommendation: string;
+  source: string;
+  evidence: FindingEvidenceDto;
+  explanation: FindingExplanationDto | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuditDto {
   id: string;
   userId: string;
@@ -40,6 +103,7 @@ export interface AuditDto {
   scores: AuditScoresDto;
   summary: AuditSummaryDto;
   scanMeta: AuditScanMetaDto;
+  performanceMetrics: PerformanceMetricsDto | null;
   errorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;
@@ -224,3 +288,12 @@ export const listAuditsQuerySchema = z.object({
 });
 
 export type ListAuditsQuery = z.infer<typeof listAuditsQuerySchema>;
+
+export const listFindingsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  category: z.enum(AUDIT_CATEGORIES).optional(),
+  severity: z.enum(FINDING_SEVERITIES).optional(),
+});
+
+export type ListFindingsQuery = z.infer<typeof listFindingsQuerySchema>;

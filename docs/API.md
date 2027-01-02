@@ -121,17 +121,17 @@ All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cook
 
 - Real MongoDB aggregation returning `{ totalAudits, queued, running, completed, failed, averageOverallScore }` (`averageOverallScore` is `null` when no completed audits have scores).
 
-### `POST /api/v1/audits/:id/scan` _(Phase 5)_
+### `POST /api/v1/audits/:id/scan` _(Phase 5–6)_
 
 - Atomically transitions an owned `queued` or `failed` audit to `running` and executes the isolated headless Playwright worker behind mandatory SSRF protections (DNS resolution checks, IPv4/IPv6/mapped-IPv6/metadata blocking, protocol allowlist, per-request route interception, redirect-hop limit & revalidation, timeout, and concurrency semaphore).
-- Scores remain `null` until analyzer phases (Phases 6–10) execute.
+- As of Phase 6, collects Web Vitals/navigation/resource metrics inside the guarded Chromium context, runs the deterministic performance analyzer, persists `performanceMetrics`, `scores.performance`, `scores.overall` (average of non-null category scores), `performance` findings, and `summary` counts. Other category scores remain `null` until Phases 7–10.
 - **202 Accepted**: `{ audit }` (`status: "running"`). **400**: invalid ObjectId. **401**: unauthenticated. **403**: non-owner. **404**: not found. **409**: already running or completed. **429**: rate limit exceeded.
 
-### `POST /api/v1/audits/:id/scan` _(Phase 5)_
+### `GET /api/v1/audits/:id/findings` _(Phase 6)_
 
-- Atomically transitions an owned `queued` or `failed` audit to `running` and executes the isolated headless Playwright worker behind mandatory SSRF protections (DNS resolution checks, IPv4/IPv6/mapped-IPv6/metadata blocking, protocol allowlist, per-request route interception, redirect-hop limit & revalidation, timeout, and concurrency semaphore).
-- Scores remain `null` until analyzer phases (Phases 6–10) execute.
-- **202 Accepted**: `{ audit }` (`status: "running"`). **400**: invalid ObjectId. **401**: unauthenticated. **403**: non-owner. **404**: not found. **409**: already running or completed. **429**: rate limit exceeded.
+- Query: `page` (default `1`), `limit` (default `50`, max `100`), optional `category`, optional `severity`.
+- Enforces `assertOwnershipOrAdmin`. Returns paginated real `AuditFindingDto` records persisted by analyzers.
+- **200 OK**: `{ items, pagination }`. **400**: invalid ID/query. **401**: unauthenticated. **403**: non-owner. **404**: not found.
 
 ### `GET /api/v1/audits/:id`
 
@@ -169,7 +169,7 @@ All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cook
 
 ### `audits`
 
-- Fields: `userId` (ref `User`), `targetUrl`, `normalizedUrl`, `hostname`, `status` (`queued` | `running` | `completed` | `failed`), `scores` (nullable 0–100; default `null`), `summary` (non-negative int counts; default `0`), `scanMeta`, `errorMessage`, `startedAt`, `completedAt`, `createdAt`, `updatedAt`.
+- Fields: `userId` (ref `User`), `targetUrl`, `normalizedUrl`, `hostname`, `status` (`queued` | `running` | `completed` | `failed`), `scores` (nullable 0–100; default `null`), `summary` (non-negative int counts; default `0`), `scanMeta`, `performanceMetrics` (nullable subdocument, `source: "playwright" | "lighthouse"`), `errorMessage`, `startedAt`, `completedAt`, `createdAt`, `updatedAt`.
 - Indexes: `{ userId: 1, createdAt: -1 }`, `{ userId: 1, normalizedUrl: 1, createdAt: -1 }`, `{ status: 1, createdAt: 1 }`.
 
 ### `audit_findings`

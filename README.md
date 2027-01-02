@@ -91,6 +91,12 @@ npm run dev:web   # http://localhost:5173
 
 > **Note:** For real browser execution, ensure Chromium is installed (`npx playwright install chromium --workspace=@sitesage/api`).
 
+## Performance Audit (Phase 6)
+
+- **In-context Web Vitals collection (`apps/api/src/modules/scanner/browser-worker.ts`):** collects real `TTFB`, `FCP`, `LCP`, `CLS`, `DOMContentLoaded`, `Load`, transfer/decoded bytes, request count, render-blocking scripts/stylesheets, and large resources **inside the SSRF-guarded Playwright context** (zero unguarded external browser subprocesses)
+- **Deterministic Performance Analyzer (`apps/api/src/modules/analyzers/performance/performance.analyzer.ts`):** calibrates 0–100 score strictly from measured Core Web Vitals (returns `null` if unmeasured — no fake scores), emits evidence-based findings, and includes `extractMetricsFromLighthouseLhr()` adapter for optional Lighthouse JSON reports
+- **Findings API & UI:** `GET /api/v1/audits/:id/findings` (paginated, category/severity filters, ownership-protected) and `PerformanceDetailsPanel` in the Dashboard Details modal
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
@@ -99,7 +105,7 @@ npm run dev:web   # http://localhost:5173
 - [x] **Phase 3:** Authentication and RBAC
 - [x] **Phase 4:** Dashboard and URL submission
 - [x] **Phase 5:** Secure browser scanning
-- [ ] **Phase 6:** Performance audit
+- [x] **Phase 6:** Performance audit
 - [ ] **Phase 7:** SEO audit
 - [ ] **Phase 8:** Accessibility audit
 - [ ] **Phase 9:** Responsive inspection

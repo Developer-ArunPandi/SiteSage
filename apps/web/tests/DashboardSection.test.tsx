@@ -53,6 +53,7 @@ const mockAudit: AuditDto = {
     viewportsTested: [],
   },
   errorMessage: null,
+  performanceMetrics: null,
   startedAt: null,
   completedAt: null,
   createdAt: '2027-01-01T03:00:00.000Z',
@@ -159,6 +160,14 @@ describe('DashboardSection', () => {
     const scannedAudit: AuditDto = {
       ...mockAudit,
       status: 'completed',
+      scores: {
+        overall: 68,
+        performance: 68,
+        seo: null,
+        accessibility: null,
+        responsive: null,
+        technical: null,
+      },
       scanMeta: {
         finalUrl: 'https://example.com/',
         httpStatus: 200,
@@ -166,6 +175,24 @@ describe('DashboardSection', () => {
         pageTitle: 'Example Domain',
         redirectCount: 0,
         viewportsTested: ['1440x900'],
+      },
+      performanceMetrics: {
+        ttfbMs: 420,
+        fcpMs: 1400,
+        lcpMs: 3100,
+        cls: 0.04,
+        tbtMs: null,
+        domContentLoadedMs: 1100,
+        loadEventMs: 2100,
+        transferBytes: 512000,
+        decodedBytes: 900000,
+        requestCount: 16,
+        renderBlockingScripts: 1,
+        renderBlockingStylesheets: 1,
+        largeResourceCount: 0,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright',
       },
     };
     let current: AuditDto = mockAudit;
@@ -176,6 +203,45 @@ describe('DashboardSection', () => {
           new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
             status: 200,
           }),
+        );
+      }
+      if (url.includes('/findings')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                items: [
+                  {
+                    id: 'f1',
+                    auditId: mockAudit.id,
+                    userId: mockUser.id,
+                    category: 'performance',
+                    severity: 'medium',
+                    ruleId: 'perf-lcp-slow',
+                    title: 'Largest Contentful Paint needs improvement',
+                    description: 'LCP measured 3100 ms.',
+                    impact: 'Delays visible content.',
+                    recommendation: 'Preload hero image.',
+                    source: 'playwright',
+                    evidence: {
+                      selector: null,
+                      snippet: null,
+                      url: 'https://example.com/',
+                      value: '3100 ms',
+                      expected: '<= 2500 ms',
+                      viewport: '1440x900',
+                    },
+                    explanation: null,
+                    createdAt: '2027-01-01T03:00:00.000Z',
+                    updatedAt: '2027-01-01T03:00:00.000Z',
+                  },
+                ],
+                pagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+              },
+            }),
+            { status: 200 },
+          ),
         );
       }
       if (url.endsWith('/audits/stats')) {
@@ -189,7 +255,7 @@ describe('DashboardSection', () => {
                 running: 0,
                 completed: current.status === 'completed' ? 1 : 0,
                 failed: 0,
-                averageOverallScore: null,
+                averageOverallScore: current.scores.overall,
               },
             }),
             { status: 200 },
@@ -231,6 +297,111 @@ describe('DashboardSection', () => {
     expect(dialog).toHaveTextContent('345 ms');
     expect(dialog).toHaveTextContent('Example Domain');
     expect(dialog).toHaveTextContent('1440x900');
+    expect(dialog).toHaveTextContent('68 / 100');
+    expect(dialog).toHaveTextContent('playwright');
+    expect(dialog).toHaveTextContent('3100 ms');
+    expect(
+      await screen.findByText('Largest Contentful Paint needs improvement'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows honest empty telemetry state and retryable findings error in PerformanceDetailsPanel', async () => {
+    const user = userEvent.setup();
+    const emptyTelemetryAudit: AuditDto = {
+      ...mockAudit,
+      status: 'completed',
+      performanceMetrics: {
+        ttfbMs: null,
+        fcpMs: null,
+        lcpMs: null,
+        cls: null,
+        tbtMs: null,
+        domContentLoadedMs: null,
+        loadEventMs: null,
+        transferBytes: null,
+        decodedBytes: null,
+        requestCount: null,
+        renderBlockingScripts: null,
+        renderBlockingStylesheets: null,
+        largeResourceCount: null,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright',
+      },
+    };
+    let failFindings = true;
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: 0,
+                running: 0,
+                completed: 1,
+                failed: 0,
+                averageOverallScore: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes('/findings')) {
+        if (failFindings) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                success: false,
+                error: { code: 'INTERNAL_SERVER_ERROR', message: 'Findings unavailable.' },
+              }),
+              { status: 500 },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: { items: [], pagination: { page: 1, limit: 25, total: 0, totalPages: 0 } },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [emptyTelemetryAudit],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+
+    expect(await screen.findByText('Unable to load findings')).toBeInTheDocument();
+    failFindings = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No performance metrics captured')).toBeInTheDocument();
+    expect(screen.queryByText('No performance issues detected')).not.toBeInTheDocument();
   });
 
   it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {
