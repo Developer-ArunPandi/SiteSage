@@ -5,6 +5,7 @@ import { AppError } from '../../lib/errors.js';
 import { assertOwnershipOrAdmin, type AuthenticatedActor } from '../../middleware/auth.js';
 import { Audit, AuditFinding } from '../../models/index.js';
 import { analyzePerformance } from '../analyzers/performance/performance.analyzer.js';
+import { analyzeSeo } from '../analyzers/seo/seo.analyzer.js';
 import { toAuditDto } from '../audits/audits.service.js';
 import {
   runIsolatedBrowserScan,
@@ -127,25 +128,14 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
       };
 
       const currentAudit = await Audit.findById(auditId).select('scores').lean();
+      let perfScore: number | null = null;
+      let seoScore: number | null = null;
 
       if (result.performanceMetrics) {
         const perfAnalysis = analyzePerformance(result.performanceMetrics, result.finalUrl);
         updateFields.performanceMetrics = perfAnalysis.metrics;
         updateFields['scores.performance'] = perfAnalysis.score;
-
-        // Overall score averages only non-null real category scores.
-        const existingScores = [
-          perfAnalysis.score,
-          currentAudit?.scores.seo ?? null,
-          currentAudit?.scores.accessibility ?? null,
-          currentAudit?.scores.responsive ?? null,
-          currentAudit?.scores.technical ?? null,
-        ].filter((val): val is number => typeof val === 'number');
-
-        updateFields['scores.overall'] =
-          existingScores.length > 0
-            ? Math.round(existingScores.reduce((acc, v) => acc + v, 0) / existingScores.length)
-            : null;
+        perfScore = perfAnalysis.score;
 
         await AuditFinding.deleteMany({ auditId, category: 'performance' });
         if (perfAnalysis.findings.length > 0) {
@@ -157,28 +147,63 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
             })),
           );
         }
-
-        updateFields.summary = await recomputeSummaryFromFindings(auditId);
       } else {
         // Clear any stale performance telemetry/findings from prior runs when none were captured.
         updateFields.performanceMetrics = null;
         updateFields['scores.performance'] = null;
-
-        const existingScores = [
-          currentAudit?.scores.seo ?? null,
-          currentAudit?.scores.accessibility ?? null,
-          currentAudit?.scores.responsive ?? null,
-          currentAudit?.scores.technical ?? null,
-        ].filter((val): val is number => typeof val === 'number');
-
-        updateFields['scores.overall'] =
-          existingScores.length > 0
-            ? Math.round(existingScores.reduce((acc, v) => acc + v, 0) / existingScores.length)
-            : null;
-
         await AuditFinding.deleteMany({ auditId, category: 'performance' });
-        updateFields.summary = await recomputeSummaryFromFindings(auditId);
       }
+
+      const contentTypeHeader = result.responseHeaders
+        ? Object.entries(result.responseHeaders).find(
+            ([key]) => key.toLowerCase() === 'content-type',
+          )?.[1]
+        : undefined;
+      const isHtmlResponse =
+        !contentTypeHeader || /text\/html|application\/xhtml\+xml/i.test(contentTypeHeader);
+
+      if (
+        isHtmlResponse &&
+        typeof result.htmlContent === 'string' &&
+        result.htmlContent.trim().length > 0
+      ) {
+        const seoAnalysis = analyzeSeo(result.htmlContent, result.finalUrl, result.responseHeaders);
+        updateFields.seoMetrics = seoAnalysis.metrics;
+        updateFields['scores.seo'] = seoAnalysis.score;
+        seoScore = seoAnalysis.score;
+
+        await AuditFinding.deleteMany({ auditId, category: 'seo' });
+        if (seoAnalysis.findings.length > 0) {
+          await AuditFinding.insertMany(
+            seoAnalysis.findings.map((finding) => ({
+              ...finding,
+              auditId,
+              userId: ownerUserId,
+            })),
+          );
+        }
+      } else {
+        // Clear any stale SEO telemetry/findings from prior runs when HTML was not captured.
+        updateFields.seoMetrics = null;
+        updateFields['scores.seo'] = null;
+        await AuditFinding.deleteMany({ auditId, category: 'seo' });
+      }
+
+      // Overall score averages only non-null real category scores.
+      const existingScores = [
+        perfScore,
+        seoScore,
+        currentAudit?.scores.accessibility ?? null,
+        currentAudit?.scores.responsive ?? null,
+        currentAudit?.scores.technical ?? null,
+      ].filter((val): val is number => typeof val === 'number');
+
+      updateFields['scores.overall'] =
+        existingScores.length > 0
+          ? Math.round(existingScores.reduce((acc, v) => acc + v, 0) / existingScores.length)
+          : null;
+
+      updateFields.summary = await recomputeSummaryFromFindings(auditId);
 
       await Audit.updateOne({ _id: auditId }, { $set: updateFields }, { runValidators: true });
     } catch (err) {

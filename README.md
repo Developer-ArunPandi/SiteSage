@@ -97,6 +97,12 @@ npm run dev:web   # http://localhost:5173
 - **Deterministic Performance Analyzer (`apps/api/src/modules/analyzers/performance/performance.analyzer.ts`):** calibrates 0–100 score strictly from measured Core Web Vitals (returns `null` if unmeasured — no fake scores), emits evidence-based findings, and includes `extractMetricsFromLighthouseLhr()` adapter for optional Lighthouse JSON reports
 - **Findings API & UI:** `GET /api/v1/audits/:id/findings` (paginated, category/severity filters, ownership-protected) and `PerformanceDetailsPanel` in the Dashboard Details modal
 
+## SEO Audit (Phase 7)
+
+- **Rendered HTML capture (`apps/api/src/modules/scanner/browser-worker.ts`):** captures rendered HTML (`<= 2 MB`) and response headers (including `X-Robots-Tag`) inside the SSRF-guarded Playwright context — performs zero unguarded outbound HTTP requests
+- **Deterministic Cheerio Analyzer (`apps/api/src/modules/analyzers/seo/seo.analyzer.ts`):** scores document title, meta description, indexability (`meta robots`, `googlebot`, `X-Robots-Tag`), canonical link resolution & mismatch, `html[lang]`, viewport meta, heading hierarchy (`h1` count & skipped levels), image `alt` attributes, link anchor text, Open Graph / Twitter Card metadata, and JSON-LD parse validity (returns `score: null` for empty HTML)
+- **Persistence & UI:** nullable `seoMetrics` subdocument on `Audit`, combined `scores.overall` averaging non-null category scores, `GET /api/v1/audits/:id/findings?category=seo`, and `SeoDetailsPanel` in the Dashboard Details modal
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
@@ -106,7 +112,7 @@ npm run dev:web   # http://localhost:5173
 - [x] **Phase 4:** Dashboard and URL submission
 - [x] **Phase 5:** Secure browser scanning
 - [x] **Phase 6:** Performance audit
-- [ ] **Phase 7:** SEO audit
+- [x] **Phase 7:** SEO audit
 - [ ] **Phase 8:** Accessibility audit
 - [ ] **Phase 9:** Responsive inspection
 - [ ] **Phase 10:** Technical checks and normalized findings

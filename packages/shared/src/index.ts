@@ -59,5 +59,7 @@ export {
   type NormalizedTargetUrl,
   type PerformanceMetricsDto,
   type PerformanceMetricsSource,
+  type SeoMetricsDto,
+  type SeoMetricsSource,
   type UrlCheckResult,
 } from './audits.js';

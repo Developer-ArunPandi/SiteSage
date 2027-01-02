@@ -436,4 +436,205 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
     expect(completed.summary.totalFindings).toBe(0);
     expect(await AuditFinding.countDocuments({ auditId: audit._id })).toBe(0);
   });
+
+  it('persists SEO metrics, averages overall score with performance + SEO, and serves GET /:id/findings?category=seo', async () => {
+    const html = `<!doctype html>
+<html>
+  <head>
+    <meta name="robots" content="noindex" />
+    <title>Short</title>
+  </head>
+  <body>
+    <img src="/hero.jpg" />
+    <a href="/next"></a>
+  </body>
+</html>`;
+
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://seo.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 420,
+      pageTitle: 'Short',
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: {
+        ttfbMs: 250,
+        fcpMs: 900,
+        lcpMs: 1200,
+        cls: 0.02,
+        tbtMs: null,
+        domContentLoadedMs: 800,
+        loadEventMs: 1500,
+        transferBytes: 300_000,
+        decodedBytes: 500_000,
+        requestCount: 10,
+        renderBlockingScripts: 0,
+        renderBlockingStylesheets: 0,
+        largeResourceCount: 0,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright' as const,
+      },
+      htmlContent: html,
+      responseHeaders: { 'content-type': 'text/html; charset=utf-8' },
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const createRes = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ url: 'https://seo.example.com' });
+    const auditId = createRes.body.data.audit.id as string;
+
+    const startRes = await request(app)
+      .post(`/api/v1/audits/${auditId}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(startRes.status).toBe(202);
+
+    const completed = await waitForStatus(auditId, 'completed');
+    expect(completed.scores.performance).toBe(100);
+    expect(completed.scores.seo).not.toBeNull();
+    expect(completed.scores.seo!).toBeLessThan(50);
+    expect(completed.scores.overall).toBe(Math.round((100 + completed.scores.seo!) / 2));
+    expect(completed.seoMetrics?.isIndexable).toBe(false);
+    expect(completed.seoMetrics?.imagesMissingAlt).toBe(1);
+    expect(completed.seoMetrics?.source).toBe('cheerio');
+
+    // Non-owner blocked
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?category=seo`)
+          .set('Authorization', `Bearer ${userBToken}`)
+      ).status,
+    ).toBe(403);
+
+    // Owner fetches SEO findings
+    const seoRes = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?category=seo`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(seoRes.status).toBe(200);
+    const ruleIds = seoRes.body.data.items.map((f: { ruleId: string }) => f.ruleId);
+    expect(ruleIds).toEqual(
+      expect.arrayContaining([
+        'seo-noindex',
+        'seo-title-length',
+        'seo-missing-meta-description',
+        'seo-missing-canonical',
+        'seo-missing-h1',
+        'seo-images-missing-alt',
+        'seo-links-missing-text',
+      ]),
+    );
+    expect(completed.summary.totalFindings).toBe(seoRes.body.data.pagination.total);
+  });
+
+  it('clears stale SEO metrics and findings when a retried scan returns no HTML', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://retry-seo.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 300,
+      pageTitle: null,
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: null,
+      htmlContent: null,
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const audit = await Audit.create({
+      userId: userAId,
+      targetUrl: 'https://retry-seo.example.com',
+      normalizedUrl: 'https://retry-seo.example.com/',
+      hostname: 'retry-seo.example.com',
+      status: 'failed',
+      scores: { overall: 60, seo: 60 },
+      seoMetrics: {
+        title: 'Old Title',
+        titleLength: 9,
+        metaDescription: null,
+        metaDescriptionLength: null,
+        canonicalUrl: null,
+        canonicalMatchesPage: null,
+        metaRobots: null,
+        xRobotsTag: null,
+        isIndexable: true,
+        htmlLang: null,
+        hasViewportMeta: false,
+        h1Count: 0,
+        headingCount: 0,
+        skippedHeadingLevels: 0,
+        imageCount: 0,
+        imagesMissingAlt: 0,
+        internalLinkCount: 0,
+        externalLinkCount: 0,
+        linksMissingText: 0,
+        openGraphTagsCount: 0,
+        hasTwitterCard: false,
+        structuredDataCount: 0,
+        structuredDataInvalidCount: 0,
+        source: 'cheerio',
+      },
+      summary: { totalFindings: 1, critical: 0, high: 0, medium: 1, low: 0, info: 0 },
+    });
+    await AuditFinding.create({
+      auditId: audit._id,
+      userId: userAId,
+      category: 'seo',
+      severity: 'medium',
+      ruleId: 'seo-missing-meta-description',
+      title: 'Stale SEO finding',
+      description: 'Old run SEO finding',
+      source: 'cheerio',
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/audits/${audit._id.toString()}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(res.status).toBe(202);
+
+    const completed = await waitForStatus(audit._id.toString(), 'completed');
+    expect(completed.seoMetrics).toBeNull();
+    expect(completed.scores.seo).toBeNull();
+    expect(completed.scores.overall).toBeNull();
+    expect(completed.summary.totalFindings).toBe(0);
+    expect(await AuditFinding.countDocuments({ auditId: audit._id, category: 'seo' })).toBe(0);
+  });
+
+  it('skips SEO analysis for non-HTML responses (e.g. application/json)', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://api.example.com/data.json',
+      httpStatus: 200,
+      loadTimeMs: 120,
+      pageTitle: null,
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: null,
+      htmlContent: '<html><body><pre>{"ok":true}</pre></body></html>',
+      responseHeaders: { 'content-type': 'application/json; charset=utf-8' },
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const createRes = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ url: 'https://api.example.com/data.json' });
+    const auditId = createRes.body.data.audit.id as string;
+
+    const startRes = await request(app)
+      .post(`/api/v1/audits/${auditId}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(startRes.status).toBe(202);
+
+    const completed = await waitForStatus(auditId, 'completed');
+    expect(completed.seoMetrics).toBeNull();
+    expect(completed.scores.seo).toBeNull();
+    expect(completed.summary.totalFindings).toBe(0);
+  });
 });

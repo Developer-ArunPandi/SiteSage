@@ -54,6 +54,7 @@ const mockAudit: AuditDto = {
   },
   errorMessage: null,
   performanceMetrics: null,
+  seoMetrics: null,
   startedAt: null,
   completedAt: null,
   createdAt: '2027-01-01T03:00:00.000Z',
@@ -402,6 +403,137 @@ describe('DashboardSection', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No performance metrics captured')).toBeInTheDocument();
     expect(screen.queryByText('No performance issues detected')).not.toBeInTheDocument();
+  });
+
+  it('displays SEO score, cheerio source badge, metrics, and live SEO findings', async () => {
+    const user = userEvent.setup();
+    const seoAudit: AuditDto = {
+      ...mockAudit,
+      status: 'completed',
+      scores: {
+        overall: 75,
+        performance: null,
+        seo: 75,
+        accessibility: null,
+        responsive: null,
+        technical: null,
+      },
+      seoMetrics: {
+        title: 'Example',
+        titleLength: 7,
+        metaDescription: null,
+        metaDescriptionLength: 0,
+        canonicalUrl: 'https://example.com/',
+        canonicalMatchesPage: true,
+        metaRobots: null,
+        xRobotsTag: null,
+        isIndexable: true,
+        htmlLang: 'en',
+        hasViewportMeta: true,
+        h1Count: 1,
+        headingCount: 2,
+        skippedHeadingLevels: 0,
+        imageCount: 2,
+        imagesMissingAlt: 1,
+        internalLinkCount: 3,
+        externalLinkCount: 1,
+        linksMissingText: 0,
+        openGraphTagsCount: 2,
+        hasTwitterCard: true,
+        structuredDataCount: 1,
+        structuredDataInvalidCount: 0,
+        source: 'cheerio',
+      },
+    };
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes('category=seo')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                items: [
+                  {
+                    id: 'seo1',
+                    auditId: mockAudit.id,
+                    userId: mockUser.id,
+                    category: 'seo',
+                    severity: 'medium',
+                    ruleId: 'seo-missing-meta-description',
+                    title: 'Missing meta description',
+                    description: 'No meta description tag was found.',
+                    impact: 'Reduced CTR.',
+                    recommendation: 'Add a unique meta description.',
+                    source: 'cheerio',
+                    evidence: {
+                      selector: 'meta[name="description"]',
+                      snippet: null,
+                      url: 'https://example.com/',
+                      value: 'Missing',
+                      expected: '50–160 characters',
+                      viewport: '1440x900',
+                    },
+                    explanation: null,
+                    createdAt: '2027-01-01T03:00:00.000Z',
+                    updatedAt: '2027-01-01T03:00:00.000Z',
+                  },
+                ],
+                pagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: 0,
+                running: 0,
+                completed: 1,
+                failed: 0,
+                averageOverallScore: 75,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [seoAudit],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('SEO Audit');
+    expect(dialog).toHaveTextContent('cheerio');
+    expect(dialog).toHaveTextContent('75 / 100');
+    expect(dialog).toHaveTextContent('7 chars');
+    expect(await screen.findByText('Missing meta description')).toBeInTheDocument();
   });
 
   it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {

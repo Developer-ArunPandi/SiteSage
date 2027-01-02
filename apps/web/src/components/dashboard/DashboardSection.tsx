@@ -54,6 +54,7 @@ import {
 } from '@/lib/audits-api';
 import { fetchCurrentUser } from '@/lib/auth-api';
 import { PerformanceDetailsPanel } from '@/components/dashboard/PerformanceDetailsPanel';
+import { SeoDetailsPanel } from '@/components/dashboard/SeoDetailsPanel';
 import { useDashboardStore, type AuditStatusFilter } from '@/stores/dashboard-store';
 
 const CURRENT_USER_KEY = ['auth', 'me'] as const;
@@ -215,7 +216,7 @@ export function DashboardSection() {
           <h2 className="text-xl font-semibold tracking-tight">Audit Dashboard</h2>
         </div>
         <Badge variant="outline" className="w-fit font-mono text-[11px]">
-          Phase 6 · Audits &amp; Performance
+          Phase 7 · Audits, Performance &amp; SEO
         </Badge>
       </div>
 
@@ -262,8 +263,8 @@ export function DashboardSection() {
               </CardTitle>
               <CardDescription>
                 Queue a public <code className="text-xs">http://</code> or{' '}
-                <code className="text-xs">https://</code> URL for isolated Playwright scanning and
-                deterministic performance analysis.
+                <code className="text-xs">https://</code> URL for isolated Playwright scanning,
+                performance analysis, and deterministic SEO inspection.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -657,6 +658,7 @@ export function DashboardSection() {
                 </Alert>
               )}
               <PerformanceDetailsPanel audit={inspectAudit} />
+              <SeoDetailsPanel audit={inspectAudit} />
             </div>
           )}
           <DialogFooter>

@@ -25,7 +25,11 @@ export interface ScanResult {
   blockedRequestCount: number;
   consoleErrorCount: number;
   performanceMetrics?: PerformanceMetricsDto | null;
+  htmlContent?: string | null;
+  responseHeaders?: Record<string, string>;
 }
+
+const MAX_CAPTURED_HTML_CHARS = 2 * 1024 * 1024;
 
 export type ScanRunnerFn = (targetUrl: string, config: ScanWorkerConfig) => Promise<ScanResult>;
 
@@ -297,6 +301,19 @@ export async function runIsolatedBrowserScan(
         .evaluate(COLLECT_PERF_METRICS_SCRIPT)
         .catch(() => null)) as PerformanceMetricsDto | null;
 
+      const rawHtml = await page.content().catch(() => null);
+      const htmlContent =
+        typeof rawHtml === 'string' && rawHtml.length > 0
+          ? rawHtml.slice(0, MAX_CAPTURED_HTML_CHARS)
+          : null;
+      const rawHeaders = response ? await response.allHeaders().catch(() => ({})) : {};
+      const responseHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(rawHeaders)) {
+        if (typeof value === 'string') {
+          responseHeaders[key.toLowerCase()] = value;
+        }
+      }
+
       return {
         finalUrl: finalUrl.slice(0, 2048),
         httpStatus: response ? response.status() : null,
@@ -307,6 +324,8 @@ export async function runIsolatedBrowserScan(
         blockedRequestCount,
         consoleErrorCount,
         performanceMetrics,
+        htmlContent,
+        responseHeaders,
       };
     } finally {
       await context.close().catch(() => undefined);

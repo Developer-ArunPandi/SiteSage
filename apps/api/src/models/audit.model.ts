@@ -1,4 +1,9 @@
-import { AUDIT_STATUSES, type AuditStatus, type PerformanceMetricsSource } from '@sitesage/shared';
+import {
+  AUDIT_STATUSES,
+  type AuditStatus,
+  type PerformanceMetricsSource,
+  type SeoMetricsSource,
+} from '@sitesage/shared';
 import mongoose, { type HydratedDocument, type Model, Schema, type Types } from 'mongoose';
 
 function isHttpUrl(value: string): boolean {
@@ -62,6 +67,33 @@ export interface IPerformanceMetrics {
   source: PerformanceMetricsSource;
 }
 
+export interface ISeoMetrics {
+  title: string | null;
+  titleLength: number | null;
+  metaDescription: string | null;
+  metaDescriptionLength: number | null;
+  canonicalUrl: string | null;
+  canonicalMatchesPage: boolean | null;
+  metaRobots: string | null;
+  xRobotsTag: string | null;
+  isIndexable: boolean | null;
+  htmlLang: string | null;
+  hasViewportMeta: boolean | null;
+  h1Count: number | null;
+  headingCount: number | null;
+  skippedHeadingLevels: number | null;
+  imageCount: number | null;
+  imagesMissingAlt: number | null;
+  internalLinkCount: number | null;
+  externalLinkCount: number | null;
+  linksMissingText: number | null;
+  openGraphTagsCount: number | null;
+  hasTwitterCard: boolean | null;
+  structuredDataCount: number | null;
+  structuredDataInvalidCount: number | null;
+  source: SeoMetricsSource;
+}
+
 export interface IAudit {
   userId: Types.ObjectId;
   targetUrl: string;
@@ -72,6 +104,7 @@ export interface IAudit {
   summary: IAuditSummary;
   scanMeta: IAuditScanMeta;
   performanceMetrics: IPerformanceMetrics | null;
+  seoMetrics: ISeoMetrics | null;
   errorMessage: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
@@ -197,6 +230,41 @@ const performanceMetricsSchema = new Schema<IPerformanceMetrics>(
   { _id: false },
 );
 
+const seoMetricsSchema = new Schema<ISeoMetrics>(
+  {
+    title: { type: String, trim: true, maxlength: 512, default: null },
+    titleLength: nullableNonNegativeNumber,
+    metaDescription: { type: String, trim: true, maxlength: 1000, default: null },
+    metaDescriptionLength: nullableNonNegativeNumber,
+    canonicalUrl: { type: String, trim: true, maxlength: 2048, default: null },
+    canonicalMatchesPage: { type: Boolean, default: null },
+    metaRobots: { type: String, trim: true, maxlength: 500, default: null },
+    xRobotsTag: { type: String, trim: true, maxlength: 500, default: null },
+    isIndexable: { type: Boolean, default: null },
+    htmlLang: { type: String, trim: true, maxlength: 64, default: null },
+    hasViewportMeta: { type: Boolean, default: null },
+    h1Count: nullableNonNegativeNumber,
+    headingCount: nullableNonNegativeNumber,
+    skippedHeadingLevels: nullableNonNegativeNumber,
+    imageCount: nullableNonNegativeNumber,
+    imagesMissingAlt: nullableNonNegativeNumber,
+    internalLinkCount: nullableNonNegativeNumber,
+    externalLinkCount: nullableNonNegativeNumber,
+    linksMissingText: nullableNonNegativeNumber,
+    openGraphTagsCount: nullableNonNegativeNumber,
+    hasTwitterCard: { type: Boolean, default: null },
+    structuredDataCount: nullableNonNegativeNumber,
+    structuredDataInvalidCount: nullableNonNegativeNumber,
+    source: {
+      type: String,
+      enum: ['cheerio'],
+      required: true,
+      default: 'cheerio',
+    },
+  },
+  { _id: false },
+);
+
 function transformAudit(_doc: unknown, ret: Record<string, unknown>) {
   ret.id = String(ret._id);
   delete ret._id;
@@ -262,6 +330,10 @@ const auditSchema = new Schema<IAudit>(
     },
     performanceMetrics: {
       type: performanceMetricsSchema,
+      default: null,
+    },
+    seoMetrics: {
+      type: seoMetricsSchema,
       default: null,
     },
     errorMessage: {

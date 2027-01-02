@@ -38,6 +38,34 @@ export interface AuditScanMetaDto {
 }
 
 export type PerformanceMetricsSource = 'playwright' | 'lighthouse';
+export type SeoMetricsSource = 'cheerio';
+
+export interface SeoMetricsDto {
+  title: string | null;
+  titleLength: number | null;
+  metaDescription: string | null;
+  metaDescriptionLength: number | null;
+  canonicalUrl: string | null;
+  canonicalMatchesPage: boolean | null;
+  metaRobots: string | null;
+  xRobotsTag: string | null;
+  isIndexable: boolean | null;
+  htmlLang: string | null;
+  hasViewportMeta: boolean | null;
+  h1Count: number | null;
+  headingCount: number | null;
+  skippedHeadingLevels: number | null;
+  imageCount: number | null;
+  imagesMissingAlt: number | null;
+  internalLinkCount: number | null;
+  externalLinkCount: number | null;
+  linksMissingText: number | null;
+  openGraphTagsCount: number | null;
+  hasTwitterCard: boolean | null;
+  structuredDataCount: number | null;
+  structuredDataInvalidCount: number | null;
+  source: SeoMetricsSource;
+}
 
 export interface PerformanceMetricsDto {
   ttfbMs: number | null;
@@ -104,6 +132,7 @@ export interface AuditDto {
   summary: AuditSummaryDto;
   scanMeta: AuditScanMetaDto;
   performanceMetrics: PerformanceMetricsDto | null;
+  seoMetrics: SeoMetricsDto | null;
   errorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;
