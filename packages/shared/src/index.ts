@@ -57,6 +57,8 @@ export {
   type ListAuditsQuery,
   type ListFindingsQuery,
   type NormalizedTargetUrl,
+  type AccessibilityMetricsDto,
+  type AccessibilityMetricsSource,
   type PerformanceMetricsDto,
   type PerformanceMetricsSource,
   type SeoMetricsDto,

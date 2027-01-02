@@ -55,6 +55,7 @@ const mockAudit: AuditDto = {
   errorMessage: null,
   performanceMetrics: null,
   seoMetrics: null,
+  accessibilityMetrics: null,
   startedAt: null,
   completedAt: null,
   createdAt: '2027-01-01T03:00:00.000Z',
@@ -534,6 +535,125 @@ describe('DashboardSection', () => {
     expect(dialog).toHaveTextContent('75 / 100');
     expect(dialog).toHaveTextContent('7 chars');
     expect(await screen.findByText('Missing meta description')).toBeInTheDocument();
+  });
+
+  it('displays Accessibility score, axe-core badge, WCAG tags, and live accessibility findings', async () => {
+    const user = userEvent.setup();
+    const a11yAudit: AuditDto = {
+      ...mockAudit,
+      status: 'completed',
+      scores: {
+        overall: 80,
+        performance: null,
+        seo: null,
+        accessibility: 80,
+        responsive: null,
+        technical: null,
+      },
+      accessibilityMetrics: {
+        violationCount: 1,
+        passCount: 18,
+        incompleteCount: 1,
+        inapplicableCount: 5,
+        affectedNodesCount: 2,
+        criticalCount: 1,
+        seriousCount: 0,
+        moderateCount: 0,
+        minorCount: 0,
+        wcagTagsDetected: ['wcag2a', 'wcag412'],
+        source: 'axe-core',
+      },
+    };
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes('category=accessibility')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                items: [
+                  {
+                    id: 'a11y1',
+                    auditId: mockAudit.id,
+                    userId: mockUser.id,
+                    category: 'accessibility',
+                    severity: 'critical',
+                    ruleId: 'a11y-button-name',
+                    title: 'Buttons must have discernible text',
+                    description: 'Ensures buttons have discernible text. Affected elements: 2.',
+                    impact: 'critical impact (wcag2a, wcag412).',
+                    recommendation: 'Add visible text or aria-label.',
+                    source: 'axe-core',
+                    evidence: {
+                      selector: 'button.icon-only',
+                      snippet: '<button class="icon-only"></button>',
+                      url: 'https://example.com/',
+                      value: '2 affected node(s)',
+                      expected: '0 violations',
+                      viewport: '1440x900',
+                    },
+                    explanation: null,
+                    createdAt: '2027-01-01T03:00:00.000Z',
+                    updatedAt: '2027-01-01T03:00:00.000Z',
+                  },
+                ],
+                pagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: 0,
+                running: 0,
+                completed: 1,
+                failed: 0,
+                averageOverallScore: 80,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [a11yAudit],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Accessibility Audit');
+    expect(dialog).toHaveTextContent('axe-core');
+    expect(dialog).toHaveTextContent('80 / 100');
+    expect(dialog).toHaveTextContent('wcag2a');
+    expect(dialog).toHaveTextContent('button.icon-only');
+    expect(await screen.findByText('Buttons must have discernible text')).toBeInTheDocument();
   });
 
   it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {

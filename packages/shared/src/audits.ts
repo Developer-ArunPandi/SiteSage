@@ -39,6 +39,21 @@ export interface AuditScanMetaDto {
 
 export type PerformanceMetricsSource = 'playwright' | 'lighthouse';
 export type SeoMetricsSource = 'cheerio';
+export type AccessibilityMetricsSource = 'axe-core';
+
+export interface AccessibilityMetricsDto {
+  violationCount: number | null;
+  passCount: number | null;
+  incompleteCount: number | null;
+  inapplicableCount: number | null;
+  affectedNodesCount: number | null;
+  criticalCount: number | null;
+  seriousCount: number | null;
+  moderateCount: number | null;
+  minorCount: number | null;
+  wcagTagsDetected: string[];
+  source: AccessibilityMetricsSource;
+}
 
 export interface SeoMetricsDto {
   title: string | null;
@@ -133,6 +148,7 @@ export interface AuditDto {
   scanMeta: AuditScanMetaDto;
   performanceMetrics: PerformanceMetricsDto | null;
   seoMetrics: SeoMetricsDto | null;
+  accessibilityMetrics: AccessibilityMetricsDto | null;
   errorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;

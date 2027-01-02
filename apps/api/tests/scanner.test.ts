@@ -637,4 +637,158 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
     expect(completed.scores.seo).toBeNull();
     expect(completed.summary.totalFindings).toBe(0);
   });
+
+  it('persists accessibility metrics, averages overall score across performance + SEO + accessibility, and serves GET /:id/findings?category=accessibility', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://a11y-e2e.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 410,
+      pageTitle: 'A11y Page',
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: {
+        ttfbMs: 250,
+        fcpMs: 900,
+        lcpMs: 1200,
+        cls: 0.02,
+        tbtMs: null,
+        domContentLoadedMs: 800,
+        loadEventMs: 1500,
+        transferBytes: 300_000,
+        decodedBytes: 500_000,
+        requestCount: 10,
+        renderBlockingScripts: 0,
+        renderBlockingStylesheets: 0,
+        largeResourceCount: 0,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright' as const,
+      },
+      htmlContent:
+        '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Accessible SiteSage Test Page Title</title><meta name="description" content="A comprehensive test page for verifying accessibility, SEO, and performance scoring integration in SiteSage."><link rel="canonical" href="https://a11y-e2e.example.com/"><meta property="og:title" content="T"><meta property="og:description" content="D"><meta property="og:image" content="https://a11y-e2e.example.com/og.png"><meta name="twitter:card" content="summary"></head><body><h1>Accessible Heading</h1></body></html>',
+      responseHeaders: { 'content-type': 'text/html; charset=utf-8' },
+      accessibilityResults: {
+        passCount: 20,
+        incompleteCount: 1,
+        inapplicableCount: 10,
+        violations: [
+          {
+            id: 'button-name',
+            impact: 'critical' as const,
+            tags: ['wcag2a', 'wcag412'],
+            description: 'Ensures buttons have discernible text.',
+            help: 'Buttons must have discernible text',
+            nodes: [{ html: '<button></button>', target: ['button.submit'] }],
+          },
+        ],
+      },
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const createRes = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ url: 'https://a11y-e2e.example.com' });
+    const auditId = createRes.body.data.audit.id as string;
+
+    const startRes = await request(app)
+      .post(`/api/v1/audits/${auditId}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(startRes.status).toBe(202);
+
+    const completed = await waitForStatus(auditId, 'completed');
+    expect(completed.scores.performance).toBe(100);
+    expect(completed.scores.seo).toBe(100);
+    expect(completed.scores.accessibility).toBe(80);
+    expect(completed.scores.overall).toBe(Math.round((100 + 100 + 80) / 3));
+    expect(completed.accessibilityMetrics?.violationCount).toBe(1);
+    expect(completed.accessibilityMetrics?.criticalCount).toBe(1);
+    expect(completed.accessibilityMetrics?.source).toBe('axe-core');
+    expect(completed.summary.critical).toBe(1);
+    expect(completed.summary.totalFindings).toBe(1);
+
+    // Non-owner blocked
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?category=accessibility`)
+          .set('Authorization', `Bearer ${userBToken}`)
+      ).status,
+    ).toBe(403);
+
+    // Owner fetches accessibility findings
+    const a11yRes = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?category=accessibility`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(a11yRes.status).toBe(200);
+    expect(a11yRes.body.data.items).toHaveLength(1);
+    expect(a11yRes.body.data.items[0]?.ruleId).toBe('a11y-button-name');
+    expect(a11yRes.body.data.items[0]?.severity).toBe('critical');
+  });
+
+  it('clears stale accessibility metrics and findings when a retried scan returns null accessibilityResults', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://retry-a11y.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 300,
+      pageTitle: null,
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: null,
+      htmlContent: null,
+      accessibilityResults: null,
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const audit = await Audit.create({
+      userId: userAId,
+      targetUrl: 'https://retry-a11y.example.com',
+      normalizedUrl: 'https://retry-a11y.example.com/',
+      hostname: 'retry-a11y.example.com',
+      status: 'failed',
+      scores: { overall: 70, accessibility: 70 },
+      accessibilityMetrics: {
+        violationCount: 1,
+        passCount: 10,
+        incompleteCount: 0,
+        inapplicableCount: 0,
+        affectedNodesCount: 1,
+        criticalCount: 1,
+        seriousCount: 0,
+        moderateCount: 0,
+        minorCount: 0,
+        wcagTagsDetected: ['wcag2a'],
+        source: 'axe-core',
+      },
+      summary: { totalFindings: 1, critical: 1, high: 0, medium: 0, low: 0, info: 0 },
+    });
+    await AuditFinding.create({
+      auditId: audit._id,
+      userId: userAId,
+      category: 'accessibility',
+      severity: 'critical',
+      ruleId: 'a11y-button-name',
+      title: 'Stale a11y finding',
+      description: 'Old run finding',
+      source: 'axe-core',
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/audits/${audit._id.toString()}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(res.status).toBe(202);
+
+    const completed = await waitForStatus(audit._id.toString(), 'completed');
+    expect(completed.accessibilityMetrics).toBeNull();
+    expect(completed.scores.accessibility).toBeNull();
+    expect(completed.scores.overall).toBeNull();
+    expect(completed.summary.totalFindings).toBe(0);
+    expect(
+      await AuditFinding.countDocuments({ auditId: audit._id, category: 'accessibility' }),
+    ).toBe(0);
+  });
 });

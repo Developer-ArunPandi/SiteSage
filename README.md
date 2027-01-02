@@ -103,6 +103,12 @@ npm run dev:web   # http://localhost:5173
 - **Deterministic Cheerio Analyzer (`apps/api/src/modules/analyzers/seo/seo.analyzer.ts`):** scores document title, meta description, indexability (`meta robots`, `googlebot`, `X-Robots-Tag`), canonical link resolution & mismatch, `html[lang]`, viewport meta, heading hierarchy (`h1` count & skipped levels), image `alt` attributes, link anchor text, Open Graph / Twitter Card metadata, and JSON-LD parse validity (returns `score: null` for empty HTML)
 - **Persistence & UI:** nullable `seoMetrics` subdocument on `Audit`, combined `scores.overall` averaging non-null category scores, `GET /api/v1/audits/:id/findings?category=seo`, and `SeoDetailsPanel` in the Dashboard Details modal
 
+## Accessibility Audit (Phase 8)
+
+- **In-context `axe-core` execution (`apps/api/src/modules/scanner/browser-worker.ts`):** injects local `axe-core` (`axe.source`) inside the SSRF-guarded Playwright page for HTML documents and evaluates `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `best-practice` rules with zero outbound network requests
+- **Deterministic Accessibility Analyzer (`apps/api/src/modules/analyzers/accessibility/accessibility.analyzer.ts`):** maps `axe-core` impacts (`critical`/`serious`/`moderate`/`minor`) to SiteSage severities, tracks affected node counts and WCAG tags, filters non-HTTP `helpUrl` values, and returns `score: null` when zero rules were evaluated
+- **Persistence & UI:** nullable `accessibilityMetrics` subdocument on `Audit`, combined `scores.overall` averaging non-null category scores, `GET /api/v1/audits/:id/findings?category=accessibility`, and `AccessibilityDetailsPanel` in the Dashboard Details modal
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
@@ -113,7 +119,7 @@ npm run dev:web   # http://localhost:5173
 - [x] **Phase 5:** Secure browser scanning
 - [x] **Phase 6:** Performance audit
 - [x] **Phase 7:** SEO audit
-- [ ] **Phase 8:** Accessibility audit
+- [x] **Phase 8:** Accessibility audit
 - [ ] **Phase 9:** Responsive inspection
 - [ ] **Phase 10:** Technical checks and normalized findings
 - [ ] **Phase 11:** Explanation engine

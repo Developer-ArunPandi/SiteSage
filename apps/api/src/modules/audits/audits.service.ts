@@ -98,6 +98,21 @@ export function toAuditDto(audit: AuditDocument): AuditDto {
           source: audit.seoMetrics.source,
         }
       : null,
+    accessibilityMetrics: audit.accessibilityMetrics
+      ? {
+          violationCount: audit.accessibilityMetrics.violationCount,
+          passCount: audit.accessibilityMetrics.passCount,
+          incompleteCount: audit.accessibilityMetrics.incompleteCount,
+          inapplicableCount: audit.accessibilityMetrics.inapplicableCount,
+          affectedNodesCount: audit.accessibilityMetrics.affectedNodesCount,
+          criticalCount: audit.accessibilityMetrics.criticalCount,
+          seriousCount: audit.accessibilityMetrics.seriousCount,
+          moderateCount: audit.accessibilityMetrics.moderateCount,
+          minorCount: audit.accessibilityMetrics.minorCount,
+          wcagTagsDetected: [...audit.accessibilityMetrics.wcagTagsDetected],
+          source: audit.accessibilityMetrics.source,
+        }
+      : null,
     errorMessage: audit.errorMessage,
     startedAt: audit.startedAt ? audit.startedAt.toISOString() : null,
     completedAt: audit.completedAt ? audit.completedAt.toISOString() : null,

@@ -121,10 +121,10 @@ All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cook
 
 - Real MongoDB aggregation returning `{ totalAudits, queued, running, completed, failed, averageOverallScore }` (`averageOverallScore` is `null` when no completed audits have scores).
 
-### `POST /api/v1/audits/:id/scan` _(Phase 5–7)_
+### `POST /api/v1/audits/:id/scan` _(Phase 5–8)_
 
 - Atomically transitions an owned `queued` or `failed` audit to `running` and executes the isolated headless Playwright worker behind mandatory SSRF protections (DNS resolution checks, IPv4/IPv6/mapped-IPv6/metadata blocking, protocol allowlist, per-request route interception, redirect-hop limit & revalidation, timeout, and concurrency semaphore).
-- As of Phase 7, collects Web Vitals/navigation/resource metrics and rendered HTML/headers inside the guarded Chromium context, runs the deterministic performance analyzer (Phase 6) and Cheerio SEO analyzer (Phase 7), persists `performanceMetrics`, `seoMetrics`, `scores.performance`, `scores.seo`, `scores.overall` (average of non-null category scores), category findings, and `summary` counts. Other category scores remain `null` until Phases 8–10.
+- As of Phase 8, collects Web Vitals/navigation/resource metrics, rendered HTML/headers, and in-context `axe-core` WCAG 2.0/2.1 A/AA + best-practice results inside the guarded Chromium context, runs the performance (Phase 6), SEO (Phase 7), and accessibility (Phase 8) analyzers, persists `performanceMetrics`, `seoMetrics`, `accessibilityMetrics`, category scores, `scores.overall` (average of non-null category scores), category findings, and `summary` counts. Other category scores remain `null` until Phases 9–10.
 - **202 Accepted**: `{ audit }` (`status: "running"`). **400**: invalid ObjectId. **401**: unauthenticated. **403**: non-owner. **404**: not found. **409**: already running or completed. **429**: rate limit exceeded.
 
 ### `GET /api/v1/audits/:id/findings` _(Phase 6)_
@@ -169,7 +169,7 @@ All `/api/v1/audits` endpoints require authentication (`ss_access` HttpOnly cook
 
 ### `audits`
 
-- Fields: `userId` (ref `User`), `targetUrl`, `normalizedUrl`, `hostname`, `status` (`queued` | `running` | `completed` | `failed`), `scores` (nullable 0–100; default `null`), `summary` (non-negative int counts; default `0`), `scanMeta`, `performanceMetrics` (nullable subdocument, `source: "playwright" | "lighthouse"`), `seoMetrics` (nullable subdocument, `source: "cheerio"`), `errorMessage`, `startedAt`, `completedAt`, `createdAt`, `updatedAt`.
+- Fields: `userId` (ref `User`), `targetUrl`, `normalizedUrl`, `hostname`, `status` (`queued` | `running` | `completed` | `failed`), `scores` (nullable 0–100; default `null`), `summary` (non-negative int counts; default `0`), `scanMeta`, `performanceMetrics` (nullable subdocument, `source: "playwright" | "lighthouse"`), `seoMetrics` (nullable subdocument, `source: "cheerio"`), `accessibilityMetrics` (nullable subdocument, `source: "axe-core"`), `errorMessage`, `startedAt`, `completedAt`, `createdAt`, `updatedAt`.
 - Indexes: `{ userId: 1, createdAt: -1 }`, `{ userId: 1, normalizedUrl: 1, createdAt: -1 }`, `{ status: 1, createdAt: 1 }`.
 
 ### `audit_findings`

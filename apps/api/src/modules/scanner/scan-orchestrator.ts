@@ -4,6 +4,7 @@ import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../lib/errors.js';
 import { assertOwnershipOrAdmin, type AuthenticatedActor } from '../../middleware/auth.js';
 import { Audit, AuditFinding } from '../../models/index.js';
+import { analyzeAccessibility } from '../analyzers/accessibility/accessibility.analyzer.js';
 import { analyzePerformance } from '../analyzers/performance/performance.analyzer.js';
 import { analyzeSeo } from '../analyzers/seo/seo.analyzer.js';
 import { toAuditDto } from '../audits/audits.service.js';
@@ -130,6 +131,7 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
       const currentAudit = await Audit.findById(auditId).select('scores').lean();
       let perfScore: number | null = null;
       let seoScore: number | null = null;
+      let a11yScore: number | null = null;
 
       if (result.performanceMetrics) {
         const perfAnalysis = analyzePerformance(result.performanceMetrics, result.finalUrl);
@@ -190,10 +192,33 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
       }
 
       // Overall score averages only non-null real category scores.
+      if (isHtmlResponse && result.accessibilityResults) {
+        const a11yAnalysis = analyzeAccessibility(result.accessibilityResults, result.finalUrl);
+        updateFields.accessibilityMetrics = a11yAnalysis.metrics;
+        updateFields['scores.accessibility'] = a11yAnalysis.score;
+        a11yScore = a11yAnalysis.score;
+
+        await AuditFinding.deleteMany({ auditId, category: 'accessibility' });
+        if (a11yAnalysis.findings.length > 0) {
+          await AuditFinding.insertMany(
+            a11yAnalysis.findings.map((finding) => ({
+              ...finding,
+              auditId,
+              userId: ownerUserId,
+            })),
+          );
+        }
+      } else {
+        // Clear any stale accessibility telemetry/findings from prior runs.
+        updateFields.accessibilityMetrics = null;
+        updateFields['scores.accessibility'] = null;
+        await AuditFinding.deleteMany({ auditId, category: 'accessibility' });
+      }
+
       const existingScores = [
         perfScore,
         seoScore,
-        currentAudit?.scores.accessibility ?? null,
+        a11yScore,
         currentAudit?.scores.responsive ?? null,
         currentAudit?.scores.technical ?? null,
       ].filter((val): val is number => typeof val === 'number');

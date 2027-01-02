@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@sitesage/shared": "*",
+    "axe-core": "^4.14.1",
     "bcrypt": "^6.0.0",
     "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",

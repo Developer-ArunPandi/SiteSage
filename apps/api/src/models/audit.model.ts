@@ -1,5 +1,6 @@
 import {
   AUDIT_STATUSES,
+  type AccessibilityMetricsSource,
   type AuditStatus,
   type PerformanceMetricsSource,
   type SeoMetricsSource,
@@ -94,6 +95,20 @@ export interface ISeoMetrics {
   source: SeoMetricsSource;
 }
 
+export interface IAccessibilityMetrics {
+  violationCount: number | null;
+  passCount: number | null;
+  incompleteCount: number | null;
+  inapplicableCount: number | null;
+  affectedNodesCount: number | null;
+  criticalCount: number | null;
+  seriousCount: number | null;
+  moderateCount: number | null;
+  minorCount: number | null;
+  wcagTagsDetected: string[];
+  source: AccessibilityMetricsSource;
+}
+
 export interface IAudit {
   userId: Types.ObjectId;
   targetUrl: string;
@@ -105,6 +120,7 @@ export interface IAudit {
   scanMeta: IAuditScanMeta;
   performanceMetrics: IPerformanceMetrics | null;
   seoMetrics: ISeoMetrics | null;
+  accessibilityMetrics: IAccessibilityMetrics | null;
   errorMessage: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
@@ -265,6 +281,35 @@ const seoMetricsSchema = new Schema<ISeoMetrics>(
   { _id: false },
 );
 
+const accessibilityMetricsSchema = new Schema<IAccessibilityMetrics>(
+  {
+    violationCount: nullableNonNegativeNumber,
+    passCount: nullableNonNegativeNumber,
+    incompleteCount: nullableNonNegativeNumber,
+    inapplicableCount: nullableNonNegativeNumber,
+    affectedNodesCount: nullableNonNegativeNumber,
+    criticalCount: nullableNonNegativeNumber,
+    seriousCount: nullableNonNegativeNumber,
+    moderateCount: nullableNonNegativeNumber,
+    minorCount: nullableNonNegativeNumber,
+    wcagTagsDetected: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (tags: string[]) => tags.length <= 30,
+        message: 'At most 30 WCAG tags may be recorded.',
+      },
+    },
+    source: {
+      type: String,
+      enum: ['axe-core'],
+      required: true,
+      default: 'axe-core',
+    },
+  },
+  { _id: false },
+);
+
 function transformAudit(_doc: unknown, ret: Record<string, unknown>) {
   ret.id = String(ret._id);
   delete ret._id;
@@ -334,6 +379,10 @@ const auditSchema = new Schema<IAudit>(
     },
     seoMetrics: {
       type: seoMetricsSchema,
+      default: null,
+    },
+    accessibilityMetrics: {
+      type: accessibilityMetricsSchema,
       default: null,
     },
     errorMessage: {

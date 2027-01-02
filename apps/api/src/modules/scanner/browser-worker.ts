@@ -1,5 +1,7 @@
 import type { PerformanceMetricsDto } from '@sitesage/shared';
+import axe from 'axe-core';
 import { chromium, type Browser } from 'playwright';
+import type { AxeScanPayload } from '../analyzers/accessibility/accessibility.analyzer.js';
 import {
   isAllowedProtocol,
   SsrfBlockedError,
@@ -27,9 +29,45 @@ export interface ScanResult {
   performanceMetrics?: PerformanceMetricsDto | null;
   htmlContent?: string | null;
   responseHeaders?: Record<string, string>;
+  accessibilityResults?: AxeScanPayload | null;
 }
 
 const MAX_CAPTURED_HTML_CHARS = 2 * 1024 * 1024;
+const RUN_AXE_SCRIPT = `(() => {
+  if (!window.axe || typeof window.axe.run !== 'function') {
+    return null;
+  }
+  return window.axe.run(document, {
+    runOnly: {
+      type: 'tag',
+      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'],
+    },
+    resultTypes: ['violations', 'passes', 'incomplete', 'inapplicable'],
+  }).then((results) => ({
+    violations: Array.isArray(results.violations)
+      ? results.violations.slice(0, 100).map((v) => ({
+          id: String(v.id || ''),
+          impact: v.impact || null,
+          tags: Array.isArray(v.tags) ? v.tags.slice(0, 20) : [],
+          description: String(v.description || ''),
+          help: String(v.help || ''),
+          helpUrl: typeof v.helpUrl === 'string' ? v.helpUrl : undefined,
+          totalNodeCount: Array.isArray(v.nodes) ? v.nodes.length : 0,
+          nodes: Array.isArray(v.nodes)
+            ? v.nodes.slice(0, 20).map((n) => ({
+                html: typeof n.html === 'string' ? n.html.slice(0, 1000) : undefined,
+                target: Array.isArray(n.target) ? n.target.slice(0, 10) : [],
+                failureSummary:
+                  typeof n.failureSummary === 'string' ? n.failureSummary.slice(0, 800) : undefined,
+              }))
+            : [],
+        }))
+      : [],
+    passCount: Array.isArray(results.passes) ? results.passes.length : 0,
+    incompleteCount: Array.isArray(results.incomplete) ? results.incomplete.length : 0,
+    inapplicableCount: Array.isArray(results.inapplicable) ? results.inapplicable.length : 0,
+  }));
+})()`;
 
 export type ScanRunnerFn = (targetUrl: string, config: ScanWorkerConfig) => Promise<ScanResult>;
 
@@ -314,6 +352,18 @@ export async function runIsolatedBrowserScan(
         }
       }
 
+      const contentType = responseHeaders['content-type'];
+      const isHtmlDoc = !contentType || /text\/html|application\/xhtml\+xml/i.test(contentType);
+      let accessibilityResults: AxeScanPayload | null = null;
+      if (isHtmlDoc) {
+        try {
+          await page.addScriptTag({ content: axe.source });
+          accessibilityResults = (await page.evaluate(RUN_AXE_SCRIPT)) as AxeScanPayload | null;
+        } catch {
+          accessibilityResults = null;
+        }
+      }
+
       return {
         finalUrl: finalUrl.slice(0, 2048),
         httpStatus: response ? response.status() : null,
@@ -326,6 +376,7 @@ export async function runIsolatedBrowserScan(
         performanceMetrics,
         htmlContent,
         responseHeaders,
+        accessibilityResults,
       };
     } finally {
       await context.close().catch(() => undefined);
