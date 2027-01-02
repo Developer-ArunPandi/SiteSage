@@ -113,6 +113,31 @@ export function toAuditDto(audit: AuditDocument): AuditDto {
           source: audit.accessibilityMetrics.source,
         }
       : null,
+    responsiveMetrics: audit.responsiveMetrics
+      ? {
+          hasViewportMeta: audit.responsiveMetrics.hasViewportMeta,
+          viewportMetaDisablesZoom: audit.responsiveMetrics.viewportMetaDisablesZoom,
+          viewports: audit.responsiveMetrics.viewports.map((vp) => ({
+            viewport: vp.viewport,
+            width: vp.width,
+            height: vp.height,
+            hasHorizontalOverflow: vp.hasHorizontalOverflow,
+            scrollWidth: vp.scrollWidth,
+            innerWidth: vp.innerWidth,
+            overflowPixels: vp.overflowPixels,
+            overflowingElementsCount: vp.overflowingElementsCount,
+            overflowingSampleSelector: vp.overflowingSampleSelector,
+            smallTouchTargetsCount: vp.smallTouchTargetsCount,
+            smallTextCount: vp.smallTextCount,
+            clippedImagesCount: vp.clippedImagesCount,
+          })),
+          overflowViewportCount: audit.responsiveMetrics.overflowViewportCount,
+          totalSmallTouchTargets: audit.responsiveMetrics.totalSmallTouchTargets,
+          totalSmallTextElements: audit.responsiveMetrics.totalSmallTextElements,
+          totalClippedImages: audit.responsiveMetrics.totalClippedImages,
+          source: audit.responsiveMetrics.source,
+        }
+      : null,
     errorMessage: audit.errorMessage,
     startedAt: audit.startedAt ? audit.startedAt.toISOString() : null,
     completedAt: audit.completedAt ? audit.completedAt.toISOString() : null,

@@ -55,6 +55,7 @@ import {
 import { fetchCurrentUser } from '@/lib/auth-api';
 import { AccessibilityDetailsPanel } from '@/components/dashboard/AccessibilityDetailsPanel';
 import { PerformanceDetailsPanel } from '@/components/dashboard/PerformanceDetailsPanel';
+import { ResponsiveDetailsPanel } from '@/components/dashboard/ResponsiveDetailsPanel';
 import { SeoDetailsPanel } from '@/components/dashboard/SeoDetailsPanel';
 import { useDashboardStore, type AuditStatusFilter } from '@/stores/dashboard-store';
 
@@ -217,7 +218,7 @@ export function DashboardSection() {
           <h2 className="text-xl font-semibold tracking-tight">Audit Dashboard</h2>
         </div>
         <Badge variant="outline" className="w-fit font-mono text-[11px]">
-          Phase 8 · Perf, SEO &amp; Accessibility
+          Phase 9 · Multi-Viewport Audits
         </Badge>
       </div>
 
@@ -265,7 +266,7 @@ export function DashboardSection() {
               <CardDescription>
                 Queue a public <code className="text-xs">http://</code> or{' '}
                 <code className="text-xs">https://</code> URL for isolated Playwright scanning,
-                performance analysis, SEO inspection, and axe-core accessibility audits.
+                performance, SEO, accessibility, and responsive multi-viewport inspection.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -661,6 +662,7 @@ export function DashboardSection() {
               <PerformanceDetailsPanel audit={inspectAudit} />
               <SeoDetailsPanel audit={inspectAudit} />
               <AccessibilityDetailsPanel audit={inspectAudit} />
+              <ResponsiveDetailsPanel audit={inspectAudit} />
             </div>
           )}
           <DialogFooter>

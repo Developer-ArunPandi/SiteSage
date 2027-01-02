@@ -56,6 +56,7 @@ const mockAudit: AuditDto = {
   performanceMetrics: null,
   seoMetrics: null,
   accessibilityMetrics: null,
+  responsiveMetrics: null,
   startedAt: null,
   completedAt: null,
   createdAt: '2027-01-01T03:00:00.000Z',
@@ -654,6 +655,153 @@ describe('DashboardSection', () => {
     expect(dialog).toHaveTextContent('wcag2a');
     expect(dialog).toHaveTextContent('button.icon-only');
     expect(await screen.findByText('Buttons must have discernible text')).toBeInTheDocument();
+  });
+
+  it('displays Responsive score, multi-viewport overflow badges, and live responsive findings', async () => {
+    const user = userEvent.setup();
+    const respAudit: AuditDto = {
+      ...mockAudit,
+      status: 'completed',
+      scores: {
+        overall: 80,
+        performance: null,
+        seo: null,
+        accessibility: null,
+        responsive: 80,
+        technical: null,
+      },
+      responsiveMetrics: {
+        hasViewportMeta: true,
+        viewportMetaDisablesZoom: false,
+        viewports: [
+          {
+            viewport: '1440x900',
+            width: 1440,
+            height: 900,
+            hasHorizontalOverflow: false,
+            scrollWidth: 1440,
+            innerWidth: 1440,
+            overflowPixels: 0,
+            overflowingElementsCount: 0,
+            overflowingSampleSelector: null,
+            smallTouchTargetsCount: 0,
+            smallTextCount: 0,
+            clippedImagesCount: 0,
+          },
+          {
+            viewport: '390x844',
+            width: 390,
+            height: 844,
+            hasHorizontalOverflow: true,
+            scrollWidth: 475,
+            innerWidth: 390,
+            overflowPixels: 85,
+            overflowingElementsCount: 2,
+            overflowingSampleSelector: 'div.wide-card',
+            smallTouchTargetsCount: 1,
+            smallTextCount: 0,
+            clippedImagesCount: 0,
+          },
+        ],
+        overflowViewportCount: 1,
+        totalSmallTouchTargets: 1,
+        totalSmallTextElements: 0,
+        totalClippedImages: 0,
+        source: 'playwright',
+      },
+    };
+
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/auth/me')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ success: true, data: { user: mockUser } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes('category=responsive')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                items: [
+                  {
+                    id: 'resp1',
+                    auditId: mockAudit.id,
+                    userId: mockUser.id,
+                    category: 'responsive',
+                    severity: 'high',
+                    ruleId: 'resp-horizontal-overflow-390x844',
+                    title: 'Horizontal overflow at 390x844',
+                    description: 'Document scrollWidth (475px) exceeds innerWidth (390px) by 85px.',
+                    impact: 'Users must pan sideways.',
+                    recommendation: 'Replace fixed widths with max-width: 100%.',
+                    source: 'playwright',
+                    evidence: {
+                      selector: 'div.wide-card',
+                      snippet: null,
+                      url: 'https://example.com/',
+                      value: '+85px overflow',
+                      expected: 'scrollWidth <= 390px',
+                      viewport: '390x844',
+                    },
+                    explanation: null,
+                    createdAt: '2027-01-01T03:00:00.000Z',
+                    updatedAt: '2027-01-01T03:00:00.000Z',
+                  },
+                ],
+                pagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.endsWith('/audits/stats')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                totalAudits: 1,
+                queued: 0,
+                running: 0,
+                completed: 1,
+                failed: 0,
+                averageOverallScore: 80,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              items: [respAudit],
+              pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+
+    renderDashboard();
+    expect(await screen.findByText('example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Responsive Inspection');
+    expect(dialog).toHaveTextContent('80 / 100');
+    expect(dialog).toHaveTextContent('1440x900');
+    expect(dialog).toHaveTextContent('OK');
+    expect(dialog).toHaveTextContent('390x844');
+    expect(dialog).toHaveTextContent('+85px');
+    expect(await screen.findByText('Horizontal overflow at 390x844')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('div.wide-card');
   });
 
   it('validates URLs client-side, submits a valid URL, inspects details, and deletes audit', async () => {

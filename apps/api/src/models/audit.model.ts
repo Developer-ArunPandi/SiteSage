@@ -3,6 +3,7 @@ import {
   type AccessibilityMetricsSource,
   type AuditStatus,
   type PerformanceMetricsSource,
+  type ResponsiveMetricsSource,
   type SeoMetricsSource,
 } from '@sitesage/shared';
 import mongoose, { type HydratedDocument, type Model, Schema, type Types } from 'mongoose';
@@ -109,6 +110,32 @@ export interface IAccessibilityMetrics {
   source: AccessibilityMetricsSource;
 }
 
+export interface IViewportInspection {
+  viewport: string;
+  width: number;
+  height: number;
+  hasHorizontalOverflow: boolean;
+  scrollWidth: number;
+  innerWidth: number;
+  overflowPixels: number;
+  overflowingElementsCount: number;
+  overflowingSampleSelector: string | null;
+  smallTouchTargetsCount: number;
+  smallTextCount: number;
+  clippedImagesCount: number;
+}
+
+export interface IResponsiveMetrics {
+  hasViewportMeta: boolean | null;
+  viewportMetaDisablesZoom: boolean | null;
+  viewports: IViewportInspection[];
+  overflowViewportCount: number | null;
+  totalSmallTouchTargets: number | null;
+  totalSmallTextElements: number | null;
+  totalClippedImages: number | null;
+  source: ResponsiveMetricsSource;
+}
+
 export interface IAudit {
   userId: Types.ObjectId;
   targetUrl: string;
@@ -121,6 +148,7 @@ export interface IAudit {
   performanceMetrics: IPerformanceMetrics | null;
   seoMetrics: ISeoMetrics | null;
   accessibilityMetrics: IAccessibilityMetrics | null;
+  responsiveMetrics: IResponsiveMetrics | null;
   errorMessage: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
@@ -310,6 +338,50 @@ const accessibilityMetricsSchema = new Schema<IAccessibilityMetrics>(
   { _id: false },
 );
 
+const viewportInspectionSchema = new Schema<IViewportInspection>(
+  {
+    viewport: { type: String, required: true, trim: true, maxlength: 32 },
+    width: { type: Number, required: true, min: 1 },
+    height: { type: Number, required: true, min: 1 },
+    hasHorizontalOverflow: { type: Boolean, required: true },
+    scrollWidth: { type: Number, required: true, min: 0 },
+    innerWidth: { type: Number, required: true, min: 0 },
+    overflowPixels: { type: Number, required: true, min: 0 },
+    overflowingElementsCount: { type: Number, required: true, min: 0 },
+    overflowingSampleSelector: { type: String, trim: true, maxlength: 500, default: null },
+    smallTouchTargetsCount: { type: Number, required: true, min: 0 },
+    smallTextCount: { type: Number, required: true, min: 0 },
+    clippedImagesCount: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
+const responsiveMetricsSchema = new Schema<IResponsiveMetrics>(
+  {
+    hasViewportMeta: { type: Boolean, default: null },
+    viewportMetaDisablesZoom: { type: Boolean, default: null },
+    viewports: {
+      type: [viewportInspectionSchema],
+      default: [],
+      validate: {
+        validator: (items: IViewportInspection[]) => items.length <= 10,
+        message: 'At most 10 responsive viewports may be recorded.',
+      },
+    },
+    overflowViewportCount: nullableNonNegativeNumber,
+    totalSmallTouchTargets: nullableNonNegativeNumber,
+    totalSmallTextElements: nullableNonNegativeNumber,
+    totalClippedImages: nullableNonNegativeNumber,
+    source: {
+      type: String,
+      enum: ['playwright'],
+      required: true,
+      default: 'playwright',
+    },
+  },
+  { _id: false },
+);
+
 function transformAudit(_doc: unknown, ret: Record<string, unknown>) {
   ret.id = String(ret._id);
   delete ret._id;
@@ -383,6 +455,10 @@ const auditSchema = new Schema<IAudit>(
     },
     accessibilityMetrics: {
       type: accessibilityMetricsSchema,
+      default: null,
+    },
+    responsiveMetrics: {
+      type: responsiveMetricsSchema,
       default: null,
     },
     errorMessage: {

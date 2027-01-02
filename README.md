@@ -109,6 +109,12 @@ npm run dev:web   # http://localhost:5173
 - **Deterministic Accessibility Analyzer (`apps/api/src/modules/analyzers/accessibility/accessibility.analyzer.ts`):** maps `axe-core` impacts (`critical`/`serious`/`moderate`/`minor`) to SiteSage severities, tracks affected node counts and WCAG tags, filters non-HTTP `helpUrl` values, and returns `score: null` when zero rules were evaluated
 - **Persistence & UI:** nullable `accessibilityMetrics` subdocument on `Audit`, combined `scores.overall` averaging non-null category scores, `GET /api/v1/audits/:id/findings?category=accessibility`, and `AccessibilityDetailsPanel` in the Dashboard Details modal
 
+## Responsive Inspection (Phase 9)
+
+- **Multi-viewport Playwright inspection (`apps/api/src/modules/scanner/browser-worker.ts`):** tests `1440x900` (desktop), `768x1024` (tablet), and `390x844` (mobile) inside the existing SSRF-guarded Chromium context, checking viewport meta/zoom rules, horizontal overflow, overflowing selectors, `< 44x44px` tap targets, `< 12px` text, and clipped images
+- **Deterministic Responsive Analyzer (`apps/api/src/modules/analyzers/responsive/responsive.analyzer.ts`):** computes 0–100 score (`null` if no viewports measured), emits per-viewport overflow findings and targeted sizing/zoom findings with CSS selectors and measured pixel values
+- **Persistence & UI:** nullable `responsiveMetrics` subdocument on `Audit`, combined 4-category `scores.overall`, `GET /api/v1/audits/:id/findings?category=responsive`, and `ResponsiveDetailsPanel` in the Dashboard Details modal
+
 ## Implementation Roadmap
 
 - [x] **Phase 0:** Repository foundation
@@ -120,7 +126,7 @@ npm run dev:web   # http://localhost:5173
 - [x] **Phase 6:** Performance audit
 - [x] **Phase 7:** SEO audit
 - [x] **Phase 8:** Accessibility audit
-- [ ] **Phase 9:** Responsive inspection
+- [x] **Phase 9:** Responsive inspection
 - [ ] **Phase 10:** Technical checks and normalized findings
 - [ ] **Phase 11:** Explanation engine
 - [ ] **Phase 12:** Audit report

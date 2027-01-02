@@ -61,7 +61,10 @@ export {
   type AccessibilityMetricsSource,
   type PerformanceMetricsDto,
   type PerformanceMetricsSource,
+  type ResponsiveMetricsDto,
+  type ResponsiveMetricsSource,
   type SeoMetricsDto,
   type SeoMetricsSource,
   type UrlCheckResult,
+  type ViewportInspectionDto,
 } from './audits.js';

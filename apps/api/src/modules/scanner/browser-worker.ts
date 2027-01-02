@@ -1,4 +1,8 @@
-import type { PerformanceMetricsDto } from '@sitesage/shared';
+import type {
+  PerformanceMetricsDto,
+  ResponsiveMetricsDto,
+  ViewportInspectionDto,
+} from '@sitesage/shared';
 import axe from 'axe-core';
 import { chromium, type Browser } from 'playwright';
 import type { AxeScanPayload } from '../analyzers/accessibility/accessibility.analyzer.js';
@@ -30,7 +34,143 @@ export interface ScanResult {
   htmlContent?: string | null;
   responseHeaders?: Record<string, string>;
   accessibilityResults?: AxeScanPayload | null;
+  responsiveMetrics?: ResponsiveMetricsDto | null;
 }
+
+const RESPONSIVE_VIEWPORTS = [
+  { name: '1440x900', width: 1440, height: 900 },
+  { name: '768x1024', width: 768, height: 1024 },
+  { name: '390x844', width: 390, height: 844 },
+] as const;
+
+const COLLECT_VIEWPORT_META_SCRIPT = `(() => {
+  const metas = Array.from(document.querySelectorAll('meta'));
+  const viewportMeta = metas.find((m) => (m.getAttribute('name') || '').toLowerCase() === 'viewport');
+  const content = viewportMeta ? (viewportMeta.getAttribute('content') || '').trim() : '';
+  const hasViewportMeta = Boolean(viewportMeta && content.length > 0);
+  let viewportMetaDisablesZoom = false;
+  if (hasViewportMeta) {
+    const lower = content.toLowerCase();
+    if (/user-scalable\\s*=\\s*(?:no|0|false)/.test(lower)) {
+      viewportMetaDisablesZoom = true;
+    } else {
+      const maxScaleMatch = lower.match(/maximum-scale\\s*=\\s*([0-9.]+)/);
+      if (maxScaleMatch && Number(maxScaleMatch[1]) < 2) {
+        viewportMetaDisablesZoom = true;
+      }
+    }
+  }
+  return { hasViewportMeta, viewportMetaDisablesZoom };
+})()`;
+
+const COLLECT_RESPONSIVE_VIEWPORT_SCRIPT = `(() => {
+  const innerWidth = Math.max(1, Math.round(window.innerWidth));
+  const innerHeight = Math.max(1, Math.round(window.innerHeight));
+  const docEl = document.documentElement;
+  const scrollWidth = Math.round(Math.max(docEl ? docEl.scrollWidth : 0, document.body ? document.body.scrollWidth : 0));
+  const overflowPixels = Math.max(0, scrollWidth - innerWidth);
+  const hasHorizontalOverflow = overflowPixels > 1;
+
+  const isVisible = (el) => {
+    const style = window.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  const describeSelector = (el) => {
+    const tag = (el.tagName || 'el').toLowerCase();
+    if (el.id) return (tag + '#' + el.id).slice(0, 200);
+    const cls = typeof el.className === 'string'
+      ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2).join('.')
+      : '';
+    return (cls ? tag + '.' + cls : tag).slice(0, 200);
+  };
+
+  const hasScrollableXAncestor = (el) => {
+    let parent = el.parentElement;
+    let depth = 0;
+    while (parent && parent !== document.body && depth < 12) {
+      const pStyle = window.getComputedStyle(parent);
+      if (pStyle && (pStyle.overflowX === 'auto' || pStyle.overflowX === 'scroll')) {
+        return true;
+      }
+      parent = parent.parentElement;
+      depth += 1;
+    }
+    return false;
+  };
+
+  const allElements = Array.from(document.querySelectorAll('body *')).slice(0, 1000);
+  let overflowingElementsCount = 0;
+  let overflowingSampleSelector = null;
+  let clippedImagesCount = 0;
+
+  for (const el of allElements) {
+    if (!isVisible(el)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.right > innerWidth + 1) {
+      if (hasScrollableXAncestor(el)) continue;
+      overflowingElementsCount += 1;
+      if (!overflowingSampleSelector) {
+        overflowingSampleSelector = describeSelector(el);
+      }
+      if (el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
+        clippedImagesCount += 1;
+      }
+    }
+  }
+
+  let smallTouchTargetsCount = 0;
+  let smallTextCount = 0;
+
+  if (innerWidth <= 768) {
+    const controls = Array.from(
+      document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [role="button"]'),
+    ).slice(0, 500);
+    for (const el of controls) {
+      if (!isVisible(el)) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'inline') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 44 || rect.height < 44) {
+        smallTouchTargetsCount += 1;
+      }
+    }
+
+    const textEls = Array.from(
+      document.querySelectorAll('p, span, a, li, button, label, td, th'),
+    ).slice(0, 500);
+    for (const el of textEls) {
+      if (!isVisible(el)) continue;
+      const hasDirectText = Array.from(el.childNodes).some(
+        (node) => node.nodeType === 3 && (node.nodeValue || '').trim().length > 0,
+      );
+      if (!hasDirectText) continue;
+      const fontSize = parseFloat(window.getComputedStyle(el).fontSize || '16');
+      if (Number.isFinite(fontSize) && fontSize > 0 && fontSize < 12) {
+        smallTextCount += 1;
+      }
+    }
+  }
+
+  return {
+    viewport: innerWidth + 'x' + innerHeight,
+    width: innerWidth,
+    height: innerHeight,
+    hasHorizontalOverflow,
+    scrollWidth,
+    innerWidth,
+    overflowPixels,
+    overflowingElementsCount,
+    overflowingSampleSelector,
+    smallTouchTargetsCount,
+    smallTextCount,
+    clippedImagesCount,
+  };
+})()`;
 
 const MAX_CAPTURED_HTML_CHARS = 2 * 1024 * 1024;
 const RUN_AXE_SCRIPT = `(() => {
@@ -355,12 +495,50 @@ export async function runIsolatedBrowserScan(
       const contentType = responseHeaders['content-type'];
       const isHtmlDoc = !contentType || /text\/html|application\/xhtml\+xml/i.test(contentType);
       let accessibilityResults: AxeScanPayload | null = null;
+      let responsiveMetrics: ResponsiveMetricsDto | null = null;
+      const viewportsTested: string[] = [];
+
       if (isHtmlDoc) {
         try {
           await page.addScriptTag({ content: axe.source });
           accessibilityResults = (await page.evaluate(RUN_AXE_SCRIPT)) as AxeScanPayload | null;
         } catch {
           accessibilityResults = null;
+        }
+
+        try {
+          const metaInfo = (await page.evaluate(COLLECT_VIEWPORT_META_SCRIPT)) as {
+            hasViewportMeta: boolean;
+            viewportMetaDisablesZoom: boolean;
+          };
+          const vpResults: ViewportInspectionDto[] = [];
+          for (const vp of RESPONSIVE_VIEWPORTS) {
+            await page.setViewportSize({ width: vp.width, height: vp.height });
+            await page.waitForTimeout(150);
+            const result = (await page.evaluate(
+              COLLECT_RESPONSIVE_VIEWPORT_SCRIPT,
+            )) as ViewportInspectionDto;
+            vpResults.push({ ...result, viewport: vp.name, width: vp.width, height: vp.height });
+            viewportsTested.push(vp.name);
+          }
+
+          if (vpResults.length > 0) {
+            responsiveMetrics = {
+              hasViewportMeta: metaInfo.hasViewportMeta,
+              viewportMetaDisablesZoom: metaInfo.viewportMetaDisablesZoom,
+              viewports: vpResults,
+              overflowViewportCount: vpResults.filter((v) => v.hasHorizontalOverflow).length,
+              totalSmallTouchTargets: vpResults.reduce(
+                (acc, v) => acc + v.smallTouchTargetsCount,
+                0,
+              ),
+              totalSmallTextElements: vpResults.reduce((acc, v) => acc + v.smallTextCount, 0),
+              totalClippedImages: vpResults.reduce((acc, v) => acc + v.clippedImagesCount, 0),
+              source: 'playwright',
+            };
+          }
+        } catch {
+          responsiveMetrics = null;
         }
       }
 
@@ -370,13 +548,17 @@ export async function runIsolatedBrowserScan(
         loadTimeMs,
         pageTitle,
         redirectCount: Math.min(redirectCount, 20),
-        viewportsTested: [`${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}`],
+        viewportsTested:
+          viewportsTested.length > 0
+            ? viewportsTested
+            : [`${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}`],
         blockedRequestCount,
         consoleErrorCount,
         performanceMetrics,
         htmlContent,
         responseHeaders,
         accessibilityResults,
+        responsiveMetrics,
       };
     } finally {
       await context.close().catch(() => undefined);

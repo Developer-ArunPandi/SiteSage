@@ -40,6 +40,33 @@ export interface AuditScanMetaDto {
 export type PerformanceMetricsSource = 'playwright' | 'lighthouse';
 export type SeoMetricsSource = 'cheerio';
 export type AccessibilityMetricsSource = 'axe-core';
+export type ResponsiveMetricsSource = 'playwright';
+
+export interface ViewportInspectionDto {
+  viewport: string;
+  width: number;
+  height: number;
+  hasHorizontalOverflow: boolean;
+  scrollWidth: number;
+  innerWidth: number;
+  overflowPixels: number;
+  overflowingElementsCount: number;
+  overflowingSampleSelector: string | null;
+  smallTouchTargetsCount: number;
+  smallTextCount: number;
+  clippedImagesCount: number;
+}
+
+export interface ResponsiveMetricsDto {
+  hasViewportMeta: boolean | null;
+  viewportMetaDisablesZoom: boolean | null;
+  viewports: ViewportInspectionDto[];
+  overflowViewportCount: number | null;
+  totalSmallTouchTargets: number | null;
+  totalSmallTextElements: number | null;
+  totalClippedImages: number | null;
+  source: ResponsiveMetricsSource;
+}
 
 export interface AccessibilityMetricsDto {
   violationCount: number | null;
@@ -149,6 +176,7 @@ export interface AuditDto {
   performanceMetrics: PerformanceMetricsDto | null;
   seoMetrics: SeoMetricsDto | null;
   accessibilityMetrics: AccessibilityMetricsDto | null;
+  responsiveMetrics: ResponsiveMetricsDto | null;
   errorMessage: string | null;
   startedAt: string | null;
   completedAt: string | null;

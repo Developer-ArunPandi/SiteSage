@@ -6,6 +6,7 @@ import { assertOwnershipOrAdmin, type AuthenticatedActor } from '../../middlewar
 import { Audit, AuditFinding } from '../../models/index.js';
 import { analyzeAccessibility } from '../analyzers/accessibility/accessibility.analyzer.js';
 import { analyzePerformance } from '../analyzers/performance/performance.analyzer.js';
+import { analyzeResponsive } from '../analyzers/responsive/responsive.analyzer.js';
 import { analyzeSeo } from '../analyzers/seo/seo.analyzer.js';
 import { toAuditDto } from '../audits/audits.service.js';
 import {
@@ -132,6 +133,7 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
       let perfScore: number | null = null;
       let seoScore: number | null = null;
       let a11yScore: number | null = null;
+      let respScore: number | null = null;
 
       if (result.performanceMetrics) {
         const perfAnalysis = analyzePerformance(result.performanceMetrics, result.finalUrl);
@@ -215,11 +217,34 @@ export function createScanOrchestrator(env: AppEnv, options: ScanOrchestratorOpt
         await AuditFinding.deleteMany({ auditId, category: 'accessibility' });
       }
 
+      if (isHtmlResponse && result.responsiveMetrics) {
+        const respAnalysis = analyzeResponsive(result.responsiveMetrics, result.finalUrl);
+        updateFields.responsiveMetrics = respAnalysis.metrics;
+        updateFields['scores.responsive'] = respAnalysis.score;
+        respScore = respAnalysis.score;
+
+        await AuditFinding.deleteMany({ auditId, category: 'responsive' });
+        if (respAnalysis.findings.length > 0) {
+          await AuditFinding.insertMany(
+            respAnalysis.findings.map((finding) => ({
+              ...finding,
+              auditId,
+              userId: ownerUserId,
+            })),
+          );
+        }
+      } else {
+        // Clear any stale responsive telemetry/findings from prior runs.
+        updateFields.responsiveMetrics = null;
+        updateFields['scores.responsive'] = null;
+        await AuditFinding.deleteMany({ auditId, category: 'responsive' });
+      }
+
       const existingScores = [
         perfScore,
         seoScore,
         a11yScore,
-        currentAudit?.scores.responsive ?? null,
+        respScore,
         currentAudit?.scores.technical ?? null,
       ].filter((val): val is number => typeof val === 'number');
 

@@ -791,4 +791,200 @@ describe.skipIf(!mongodPath)('Secure browser scanning API (live MongoDB)', () =>
       await AuditFinding.countDocuments({ auditId: audit._id, category: 'accessibility' }),
     ).toBe(0);
   });
+
+  it('persists responsive metrics, averages overall score across 4 categories, and serves GET /:id/findings?category=responsive', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://resp-e2e.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 430,
+      pageTitle: 'Resp Page',
+      redirectCount: 0,
+      viewportsTested: ['1440x900', '768x1024', '390x844'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: {
+        ttfbMs: 250,
+        fcpMs: 900,
+        lcpMs: 1200,
+        cls: 0.02,
+        tbtMs: null,
+        domContentLoadedMs: 800,
+        loadEventMs: 1500,
+        transferBytes: 300_000,
+        decodedBytes: 500_000,
+        requestCount: 10,
+        renderBlockingScripts: 0,
+        renderBlockingStylesheets: 0,
+        largeResourceCount: 0,
+        largestResourceBytes: null,
+        largestResourceUrl: null,
+        source: 'playwright' as const,
+      },
+      htmlContent:
+        '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Responsive SiteSage Test Page Title</title><meta name="description" content="A comprehensive test page for verifying responsive, accessibility, SEO, and performance scoring in SiteSage."><link rel="canonical" href="https://resp-e2e.example.com/"><meta property="og:title" content="T"><meta property="og:description" content="D"><meta property="og:image" content="https://resp-e2e.example.com/og.png"><meta name="twitter:card" content="summary"></head><body><h1>Responsive Heading</h1></body></html>',
+      responseHeaders: { 'content-type': 'text/html; charset=utf-8' },
+      accessibilityResults: {
+        passCount: 20,
+        incompleteCount: 0,
+        inapplicableCount: 10,
+        violations: [],
+      },
+      responsiveMetrics: {
+        hasViewportMeta: true,
+        viewportMetaDisablesZoom: false,
+        viewports: [
+          {
+            viewport: '1440x900',
+            width: 1440,
+            height: 900,
+            hasHorizontalOverflow: false,
+            scrollWidth: 1440,
+            innerWidth: 1440,
+            overflowPixels: 0,
+            overflowingElementsCount: 0,
+            overflowingSampleSelector: null,
+            smallTouchTargetsCount: 0,
+            smallTextCount: 0,
+            clippedImagesCount: 0,
+          },
+          {
+            viewport: '768x1024',
+            width: 768,
+            height: 1024,
+            hasHorizontalOverflow: false,
+            scrollWidth: 768,
+            innerWidth: 768,
+            overflowPixels: 0,
+            overflowingElementsCount: 0,
+            overflowingSampleSelector: null,
+            smallTouchTargetsCount: 0,
+            smallTextCount: 0,
+            clippedImagesCount: 0,
+          },
+          {
+            viewport: '390x844',
+            width: 390,
+            height: 844,
+            hasHorizontalOverflow: true,
+            scrollWidth: 465,
+            innerWidth: 390,
+            overflowPixels: 75,
+            overflowingElementsCount: 2,
+            overflowingSampleSelector: 'div.wide-card',
+            smallTouchTargetsCount: 0,
+            smallTextCount: 0,
+            clippedImagesCount: 0,
+          },
+        ],
+        overflowViewportCount: 1,
+        totalSmallTouchTargets: 0,
+        totalSmallTextElements: 0,
+        totalClippedImages: 0,
+        source: 'playwright' as const,
+      },
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const createRes = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${userAToken}`)
+      .send({ url: 'https://resp-e2e.example.com' });
+    const auditId = createRes.body.data.audit.id as string;
+
+    const startRes = await request(app)
+      .post(`/api/v1/audits/${auditId}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(startRes.status).toBe(202);
+
+    const completed = await waitForStatus(auditId, 'completed');
+    expect(completed.scores.performance).toBe(100);
+    expect(completed.scores.seo).toBe(100);
+    expect(completed.scores.accessibility).toBe(100);
+    expect(completed.scores.responsive).toBe(80);
+    expect(completed.scores.overall).toBe(Math.round((100 + 100 + 100 + 80) / 4));
+    expect(completed.scanMeta.viewportsTested).toEqual(['1440x900', '768x1024', '390x844']);
+    expect(completed.responsiveMetrics?.overflowViewportCount).toBe(1);
+    expect(completed.summary.high).toBe(1);
+    expect(completed.summary.totalFindings).toBe(1);
+
+    // Non-owner blocked
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/audits/${auditId}/findings?category=responsive`)
+          .set('Authorization', `Bearer ${userBToken}`)
+      ).status,
+    ).toBe(403);
+
+    // Owner fetches responsive findings
+    const respRes = await request(app)
+      .get(`/api/v1/audits/${auditId}/findings?category=responsive`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(respRes.status).toBe(200);
+    expect(respRes.body.data.items).toHaveLength(1);
+    expect(respRes.body.data.items[0]?.ruleId).toBe('resp-horizontal-overflow-390x844');
+    expect(respRes.body.data.items[0]?.evidence.viewport).toBe('390x844');
+  });
+
+  it('clears stale responsive metrics and findings when a retried scan returns null responsiveMetrics', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      finalUrl: 'https://retry-resp.example.com/',
+      httpStatus: 200,
+      loadTimeMs: 300,
+      pageTitle: null,
+      redirectCount: 0,
+      viewportsTested: ['1440x900'],
+      blockedRequestCount: 0,
+      consoleErrorCount: 0,
+      performanceMetrics: null,
+      htmlContent: null,
+      accessibilityResults: null,
+      responsiveMetrics: null,
+    });
+    const app = createApp(env, { scannerOptions: { runner } });
+
+    const audit = await Audit.create({
+      userId: userAId,
+      targetUrl: 'https://retry-resp.example.com',
+      normalizedUrl: 'https://retry-resp.example.com/',
+      hostname: 'retry-resp.example.com',
+      status: 'failed',
+      scores: { overall: 75, responsive: 75 },
+      responsiveMetrics: {
+        hasViewportMeta: false,
+        viewportMetaDisablesZoom: false,
+        viewports: [],
+        overflowViewportCount: 0,
+        totalSmallTouchTargets: 0,
+        totalSmallTextElements: 0,
+        totalClippedImages: 0,
+        source: 'playwright',
+      },
+      summary: { totalFindings: 1, critical: 0, high: 1, medium: 0, low: 0, info: 0 },
+    });
+    await AuditFinding.create({
+      auditId: audit._id,
+      userId: userAId,
+      category: 'responsive',
+      severity: 'high',
+      ruleId: 'resp-missing-viewport-meta',
+      title: 'Stale responsive finding',
+      description: 'Old run finding',
+      source: 'playwright',
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/audits/${audit._id.toString()}/scan`)
+      .set('Authorization', `Bearer ${userAToken}`);
+    expect(res.status).toBe(202);
+
+    const completed = await waitForStatus(audit._id.toString(), 'completed');
+    expect(completed.responsiveMetrics).toBeNull();
+    expect(completed.scores.responsive).toBeNull();
+    expect(completed.scores.overall).toBeNull();
+    expect(completed.summary.totalFindings).toBe(0);
+    expect(await AuditFinding.countDocuments({ auditId: audit._id, category: 'responsive' })).toBe(
+      0,
+    );
+  });
 });
